@@ -7,6 +7,8 @@ import {
 import { DEFAULT_CALCULATOR, freshDefaultState } from './data/defaults';
 import { calculateLink, calculatePlacements, distanceSweep, formatNumber, gainSweep } from './lib/rf';
 import { ActivePathNotice, type ProfileSource } from './components/calculator/CalculatorAnalysis';
+import { CalculatorChannel } from './components/calculator/CalculatorChannel';
+import { LimitsSection, ReceiverSection } from './components/calculator/CalculatorInputs';
 import { LinkDetails } from './components/calculator/LinkDetails';
 import { calculatorDetails } from './lib/calculatorExtras';
 import { normalizeState, validateImport } from './lib/state';
@@ -17,7 +19,7 @@ import { debouncedSave } from './lib/debouncedSave';
 import { useBuildingTiles } from './components/map/useBuildingTiles';
 import { buildingsActive, sensorPaths, withBuildings } from './lib/buildings';
 import { useElevationTiles } from './components/map/useElevationTiles';
-import type { AppState, LinkInputs, LinkObjective, PlacementScenario, ScreeningStatus } from './types';
+import type { AppState, CalculatorSettings, LinkInputs, LinkObjective, PlacementScenario, ScreeningStatus } from './types';
 
 // MapLibre is large; load the map only when the Link workspace opens.
 const MapWorkspace = lazy(() => import('./components/map/MapWorkspace').then((m) => ({ default: m.MapWorkspace })));
@@ -171,6 +173,14 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   const lossSource = link.pair ? 'the map link' : 'channel and polarization settings';
   const derivedLossNote = Number.isFinite(derivedOtherLossDb) ? derivedOtherLossDb > 0 ? `+ ${formatNumber(derivedOtherLossDb)} dB derived from ${lossSource}` : undefined : 'Derived loss unavailable';
   const setObjective = (linkObjective: LinkObjective) => setState((current) => ({ ...current, linkObjective }));
+  const settings = state.calculator ?? DEFAULT_CALCULATOR;
+  const updateSettings = (settings: Partial<CalculatorSettings>) => setState(current => ({ ...current, calculator: { ...(current.calculator ?? DEFAULT_CALCULATOR), ...settings } }));
+  const updateNoiseFigure = (value: number) => {
+    const rxId = link.pair?.rx.id;
+    setState(current => rxId
+      ? { ...current, map: { ...current.map, sensors: current.map.sensors.map(sensor => sensor.id === rxId && sensor.role === 'rx' ? { ...sensor, noiseFigureDb: value } : sensor) } }
+      : { ...current, calculator: { ...(current.calculator ?? DEFAULT_CALCULATOR), noiseFigureDb: value } });
+  };
   return (
     <div className="calculator-layout">
       <LinkSchematic state={{ ...state, inputs: link.inputs }} result={result} protectedLimitDbm={details.protectedLimitDbm} />
@@ -186,19 +196,16 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
         <div className="form-section"><h3>Scenario</h3><div className="form-grid three"><TextField label="Scenario or link name" value={link.inputs.scenarioName} onChange={(value) => setInput('scenarioName', value)} /><TextField label="Tx location / identifier" value={link.inputs.txId} onChange={(value) => setInput('txId', value)} /><TextField label="Rx location / identifier" value={link.inputs.rxId} onChange={(value) => setInput('rxId', value)} /></div></div>
         <div className="form-section"><h3>Signal and geometry</h3><div className="form-grid four"><NumberField label="Transmit power" value={link.inputs.transmitPowerDbm} unit="dBm" onChange={(value) => setInput('transmitPowerDbm', value)} help="Transmitter output before Tx loss" /><NumberField label="Operating frequency" value={link.inputs.frequencyGhz} unit="GHz" min={0.000001} onChange={(value) => setInput('frequencyGhz', value)} /><CommitField label="Tx-to-Rx 3D separation" value={link.inputs.distanceM} unit="m" help="Moves Tx along its bearing in the Link workspace" onCommit={(value) => editInput('distanceM', value)} /><NumberField label="Fade margin target" value={link.inputs.fadeMarginTargetDb} unit="dB" min={0} onChange={(value) => setInput('fadeMarginTargetDb', value)} /></div></div>
         <div className="form-section"><h3>Antenna gain and losses</h3><div className="form-grid four"><NumberField label="Tx antenna gain" value={link.inputs.txGainDbi} unit="dBi" onChange={(value) => editInput('txGainDbi', value)} readOnly={Boolean(txGainNote)} help={txGainNote ?? 'Gain toward the receiver'} /><NumberField label="Rx antenna gain" value={link.inputs.rxGainDbi} unit="dBi" onChange={(value) => editInput('rxGainDbi', value)} readOnly={Boolean(rxGainNote)} help={rxGainNote ?? 'Gain toward the transmitter'} /><NumberField label="Tx cable & connector loss" value={link.inputs.txLossDb} unit="dB" min={0} onChange={(value) => setInput('txLossDb', value)} /><NumberField label="Rx cable & connector loss" value={link.inputs.rxLossDb} unit="dB" min={0} onChange={(value) => setInput('rxLossDb', value)} /><NumberField label="Polarization mismatch" value={link.inputs.polarizationLossDb} unit="dB" min={0} onChange={(value) => setInput('polarizationLossDb', value)} /><NumberField label="Obstruction / environment" value={link.inputs.obstructionLossDb} unit="dB" min={0} onChange={(value) => setInput('obstructionLossDb', value)} /><NumberField label="Other miscellaneous loss (manual)" value={manualOtherLossDb} help={derivedLossNote} unit="dB" min={0} onChange={(value) => setInput('otherLossDb', value)} /></div></div>
-        <div className="form-section"><h3>Receiver thresholds</h3><div className="form-grid three"><NumberField label="Receiver sensitivity" value={link.inputs.sensitivityDbm} unit="dBm" onChange={(value) => setInput('sensitivityDbm', value)} /><NumberField label="Interference threshold" value={link.inputs.interferenceThresholdDbm} unit="dBm" onChange={(value) => setInput('interferenceThresholdDbm', value)} /></div></div>
+        <ReceiverSection link={link} details={details} settings={settings} setInput={setInput} updateSettings={updateSettings} updateNoiseFigure={updateNoiseFigure} />
+        <CalculatorChannel link={link} channel={settings.channel} rejectionModel={state.map.rejectionModel} xpdDb={state.map.crossPolarDiscriminationDb} update={channel => updateSettings({ channel })} />
+        <LimitsSection settings={settings} updateSettings={updateSettings} />
       </section>
       <aside className="results-column">
         <section className={`result-hero result-tone-${statusTone(result.status)}`}><p className="eyebrow">PREDICTED RECEIVED POWER</p><div className="power-value">{formatNumber(result.receivedPowerDbm, 2)} <span>dBm</span></div><p>{link.inputs.txId || 'Transmitter'} → {link.inputs.rxId || 'Receiver'}</p><StatusBadge status={result.status} /><ActivePathNotice pair={link.pair} source={profileSource} /></section>
         <div className="metric-grid"><Metric label="Link margin" value={formatNumber(result.linkMarginDb)} unit="dB" note="Power above sensitivity" /><Metric label="Interference margin" value={formatNumber(result.interferenceMarginDb)} unit="dB" note="Threshold minus received power" /><Metric label="Free-space path loss" value={formatNumber(result.fsplDb)} unit="dB" /><Metric label="Total system losses" value={formatNumber(result.totalLossDb)} unit="dB" /><Metric label="Wavelength" value={formatNumber(result.wavelengthM, 4)} unit="m" /><Metric label="Received power" value={result.receivedPowerMw < 0.001 ? result.receivedPowerMw.toExponential(3) : formatNumber(result.receivedPowerMw, 6)} unit="mW" /></div>
         {!elevationKnown && <div className="callout" role="status"><b>Elevation unavailable</b><p>Ground elevation is missing at an antenna or along the path. Open the Link workspace to load it, or switch off Use terrain elevation.</p></div>}<div className="callout"><b>{state.linkObjective === 'desired' ? 'Desired communication mode' : 'Interference avoidance mode'}</b><p>{state.linkObjective === 'desired' ? 'Status is based on receiver sensitivity and the fade-margin target. The interference threshold remains visible for reference but does not penalize a strong intended signal.' : 'Status is based on the interference screening threshold. A positive interference margin means predicted power is below that limit.'}</p></div>
       </aside>
-      <LinkDetails link={link} editInput={editInput} profileSource={profileSource} result={result} details={details} objective={state.linkObjective} settings={state.calculator ?? DEFAULT_CALCULATOR} channelModel={state.map.rejectionModel} channelXpdDb={state.map.crossPolarDiscriminationDb} solveState={state} updateNoiseFigure={value => {
-        const rxId = link.pair?.rx.id;
-        setState(current => rxId
-          ? { ...current, map: { ...current.map, sensors: current.map.sensors.map(sensor => sensor.id === rxId && sensor.role === 'rx' ? { ...sensor, noiseFigureDb: value } : sensor) } }
-          : { ...current, calculator: { ...(current.calculator ?? DEFAULT_CALCULATOR), noiseFigureDb: value } });
-      }} version={pkg.version} updateSettings={settings => setState(current => ({ ...current, calculator: { ...(current.calculator ?? DEFAULT_CALCULATOR), ...settings } }))} applyThreshold={value => editInput('interferenceThresholdDbm', value)} />
+      <LinkDetails link={link} editInput={editInput} profileSource={profileSource} result={result} details={details} objective={state.linkObjective} eirpLimitEnabled={settings.eirpLimitEnabled} solveState={state} version={pkg.version} applyThreshold={value => editInput('interferenceThresholdDbm', value)} />
     </div>
   );
 }

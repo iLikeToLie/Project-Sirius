@@ -1,21 +1,16 @@
 import { useEffect, useState, type ComponentProps } from 'react';
-import type { CalculatorSettings, LinkObjective, MapScenario } from '../../types';
+import type { LinkObjective } from '../../types';
 import { formatLinearPower, formatLinkBudget, type calculatorDetails, type powerUnits } from '../../lib/calculatorExtras';
 import { formatNumber, type LinkResult } from '../../lib/rf';
 import { CommitField, StatusBadge } from '../ui';
-import { CalculatorChannel } from './CalculatorChannel';
 import { CalculatorAnalysis } from './CalculatorAnalysis';
 
 type Props = Pick<ComponentProps<typeof CalculatorAnalysis>, 'link' | 'editInput' | 'profileSource' | 'solveState'> & {
   result: LinkResult;
   details: ReturnType<typeof calculatorDetails>;
   objective: LinkObjective;
-  settings: CalculatorSettings;
-  channelModel: MapScenario['rejectionModel'];
-  channelXpdDb: number;
-  updateNoiseFigure: (value: number) => void;
+  eirpLimitEnabled: boolean;
   version: string;
-  updateSettings: (settings: Partial<CalculatorSettings>) => void;
   applyThreshold: (value: number) => string | undefined;
 };
 
@@ -29,9 +24,8 @@ function PowerReadout({ label, power }: { label: string; power: ReturnType<typeo
   return <Readout label={label} value={Number.isFinite(power.dbm) ? `${reading(power.dbm, 'dBm')} · ${formatLinearPower(power.mw)} mW · ${formatLinearPower(power.w)} W` : 'Unavailable'} />;
 }
 
-export function LinkDetails({ link, editInput, profileSource, result, details, objective, settings, channelModel, channelXpdDb, solveState, updateNoiseFigure, version, updateSettings, applyThreshold }: Props) {
-  const { inputs, pair } = link;
-  const linked = Boolean(pair);
+export function LinkDetails({ link, editInput, profileSource, result, details, objective, eirpLimitEnabled, solveState, version, applyThreshold }: Props) {
+  const { inputs } = link;
   const [inDb, setInDb] = useState(-6);
   const [applyError, setApplyError] = useState('');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
@@ -61,7 +55,6 @@ export function LinkDetails({ link, editInput, profileSource, result, details, o
       <summary>Interference protection</summary>
       <div className="calculator-detail-content">
         <div className="calculator-verdict"><span>Interference verdict</span><StatusBadge status={details.secondaryVerdict} /></div>
-        {linked ? <dl className="calculator-readouts"><Readout label="Receiver protection margin" value={reading(details.protectionMarginDb, 'dB')} /></dl> : <CommitField preservePrecision label="Protection margin" value={settings.protectionMarginDb} unit="dB" onCommit={value => { if (value < 0) return 'Enter a nonnegative margin.'; updateSettings({ protectionMarginDb: value }); }} />}
         <dl className="calculator-readouts"><Readout label="Raw interference threshold" value={reading(details.thresholdDbm, 'dBm')} /><Readout label="Protected limit" value={reading(details.protectedLimitDbm, 'dBm')} /><Readout label="Headroom to threshold" value={reading(details.thresholdHeadroomDb, 'dB')} /><Readout label="Headroom to protected limit" value={reading(details.protectedHeadroomDb, 'dB')} /></dl>
       </div>
     </details>
@@ -75,10 +68,6 @@ export function LinkDetails({ link, editInput, profileSource, result, details, o
     <details>
       <summary>Noise floor and SNR</summary>
       <div className="calculator-detail-content">
-        {linked ? <dl className="calculator-readouts"><Readout label="Receiver bandwidth" value={reading(details.bandwidthMhz, 'MHz')} /></dl> : settings.channel?.enabled
-          ? <dl className="calculator-readouts"><Readout label="Rx bandwidth (from Channel and polarization)" value={reading(details.bandwidthMhz, 'MHz')} /></dl>
-          : <CommitField preservePrecision label="Rx bandwidth" value={settings.bandwidthMhz} unit="MHz" onCommit={value => { if (value <= 0) return 'Enter a bandwidth greater than zero.'; updateSettings({ bandwidthMhz: value }); }} />}
-        <CommitField preservePrecision label="Rx noise figure" value={details.noiseFigureDb} unit="dB" onCommit={value => { if (value < 0) return 'Enter a nonnegative noise figure.'; updateNoiseFigure(value); }} />
         <dl className="calculator-readouts"><Readout label="Thermal-noise estimate" value={reading(details.noiseFloorDbm, 'dBm')} /><Readout label="Estimated SNR" value={reading(details.snrDb, 'dB')} /></dl>
         <details>
           <summary>Threshold from I/N</summary>
@@ -96,11 +85,9 @@ export function LinkDetails({ link, editInput, profileSource, result, details, o
       <div className="calculator-detail-content">
         <dl className="calculator-readouts"><PowerReadout label="Tx power" power={details.txPower} /><PowerReadout label="Boresight EIRP" power={details.eirp} /><PowerReadout label="Rx power" power={details.rxPower} /></dl>
         <p className="muted">Boresight EIRP uses Tx power minus cable loss plus antenna gain, before pattern loss.</p>
-        <label className="calculator-limit-toggle"><input type="checkbox" checked={settings.eirpLimitEnabled} onChange={event => updateSettings({ eirpLimitEnabled: event.target.checked })} /> Check EIRP limit</label>
-        {settings.eirpLimitEnabled && <><CommitField preservePrecision label="EIRP limit" value={settings.eirpLimitDbm} unit="dBm" onCommit={value => { updateSettings({ eirpLimitDbm: value }); return undefined; }} /><dl className="calculator-readouts"><Readout label="EIRP headroom" value={reading(headroom ?? NaN, 'dB')} /><Readout label="Limit status" value={eirpLimitStatus} /></dl></>}
+        {eirpLimitEnabled && <dl className="calculator-readouts"><Readout label="EIRP headroom" value={reading(headroom ?? NaN, 'dB')} /><Readout label="Limit status" value={eirpLimitStatus} /></dl>}
       </div>
     </details>
-    <CalculatorChannel link={link} channel={settings.channel} rejectionModel={channelModel} xpdDb={channelXpdDb} update={channel => updateSettings({ channel })} />
     <CalculatorAnalysis link={link} result={result} details={details} objective={objective} editInput={editInput} profileSource={profileSource} solveState={solveState} />
     <button type="button" className="ghost" disabled={copyStatus === 'copying'} onClick={copyBudget}>Copy link budget</button>
     <span role="status">{copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Clipboard unavailable. Try again with clipboard access enabled.' : ''}</span>

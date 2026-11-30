@@ -39,7 +39,7 @@ describe('Calculator fields', () => {
     const html = renderCalculator(state);
     const label = role === 'tx' ? 'Tx' : 'Rx';
     expect(html).toMatch(new RegExp(`${label} antenna gain</span><div[^>]*><input[^>]*readOnly`, 'i'));
-    expect(html.match(/readonly/gi)).toHaveLength(1);
+    expect(html.match(/<input\b[^>]*\btype="number"[^>]*\breadOnly=""/gi)).toHaveLength(1);
     if (!edit.ok) expect(html).toContain(edit.reason);
   });
 
@@ -86,7 +86,7 @@ describe('Calculator link details', () => {
     expect(html).toContain('Protected limit -76.00 dBm');
     expect(html).toContain('<b>Named transmitter → Named receiver</b>');
     expect(html).toContain('Diffraction (propagation)');
-    expect(html).toContain('Receiver bandwidth</dt><dd>12.00 MHz');
+    expect(html).toMatch(/class="field field-readonly"><span>Receiver bandwidth<\/span><div class="input-with-unit"><input type="text" readOnly="" value="12\.00"\/><b>MHz<\/b>/);
     expect(html).toMatch(/Rx noise figure<\/span><div[^>]*><input[^>]*value="5"/);
     expect(html).toContain('Boresight EIRP');
     expect(html).toContain('Copy link budget');
@@ -102,10 +102,10 @@ describe('Calculator link details', () => {
     state.calculator!.channel!.enabled = true;
     const html = renderCalculator(state);
     expect(html).toContain('Set in the Link workspace');
-    expect(html).toContain('Tx centre</dt><dd>2450 MHz');
-    expect(html).toContain('Rx centre</dt><dd>5800 MHz');
-    expect(html).toContain('Rejection model</dt><dd>Stepped mask');
-    expect(html).toContain('XPD</dt><dd>19 dB');
+    expect(html).toMatch(/class="field field-readonly"><span>Tx centre<\/span><div class="input-with-unit"><input type="text" readOnly="" value="2450"\/><b>MHz<\/b>/);
+    expect(html).toMatch(/class="field field-readonly"><span>Rx centre<\/span><div class="input-with-unit"><input type="text" readOnly="" value="5800"\/><b>MHz<\/b>/);
+    expect(html).toMatch(/class="field field-readonly"><span>Rejection model<\/span><div class="input-with-unit"><input type="text" readOnly="" value="Stepped mask"\/><b><\/b>/);
+    expect(html).toMatch(/class="field field-readonly"><span>XPD<\/span><div class="input-with-unit"><input type="text" readOnly="" value="19"\/><b>dB<\/b>/);
     expect(html).not.toContain('Apply channel and polarization losses');
   });
 
@@ -113,7 +113,7 @@ describe('Calculator link details', () => {
     const state = freshDefaultState();
     state.map.sensors = [];
     const disabled = renderCalculator(state);
-    expect(disabled).toContain('<summary>Channel and polarization</summary>');
+    expect(disabled).toContain('<h3>Channel and polarization</h3>');
     expect(disabled).not.toContain('Tx centre</span>');
     Object.assign(state.calculator!.channel!, { enabled: true, rejectionModel: 'mask' });
     const enabled = renderCalculator(state);

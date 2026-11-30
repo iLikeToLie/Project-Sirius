@@ -1177,3 +1177,15 @@ tbody tr:hover { background: var(--surface-elevated); }
   .tab-strip { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
   .tab-strip button { flex-shrink: 0; }
 }
+
+.field-readonly input,
+.field-readonly input:hover,
+.field-readonly input:focus {
+  border: 1px dashed var(--hairline);
+  background: transparent;
+  color: var(--mute);
+  box-shadow: none;
+}
+
+.field-readonly .input-with-unit:has(b:empty) input { padding-right: 10px; }
+.form-section .toggle { margin-bottom: 10px; }
