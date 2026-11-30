@@ -1,7 +1,7 @@
 ---
 version: alpha
-name: CME Tracker
-description: A dark, science-forward tracking system with monospaced editorial typography and a warm solar accent.
+name: Friis RF
+description: A dark, instrument-panel interface for RF link and interference screening, with monospaced typography and a warm amber accent.
 colors:
   primary: "#ffb347"
   primary-90: "#f0a63c"
@@ -122,13 +122,13 @@ components:
     padding: "4px 10px"
 ---
 
-# CME Tracker design direction
+# Friis RF design direction
 
 ## Overview
 
 The interface should feel like a premium mission-control dashboard for technically literate users. The mood is dark, cinematic, and data-dense, while the warm amber accent keeps it energetic rather than sterile. Monospaced typography and compact controls give it an instrument-panel character.
 
-For the Friis RF calculator, this direction is applied to the working interface rather than a marketing page. The live Tx-to-Rx geometry, received-power result, objective state, thresholds, and editable model inputs remain the first-class visual hierarchy.
+It is a working interface, not a marketing page. The live Tx-to-Rx geometry, received-power result, objective state, thresholds, and editable model inputs remain the first-class visual hierarchy.
 
 ## Visual system
 
