@@ -687,7 +687,8 @@ UI editing and file controls are integrated separately in the UI worktree.
 Web Version 1.14.0 (based on workbook Version 3)
 Target deployment: https://iliketolie.github.io/Project-Sirius/
 Date: 2026-11-30
-Status: branch claude/epic-franklin-vhndjg; pull request open, not merged.
+Status: merged to main as PR #19 (squash, a2ece93) on 2026-11-30; deployed
+to GitHub Pages.
 
 Function:
 Single-link Calculator improvements (backlog item 10). The Calculator stays a

@@ -7,8 +7,8 @@ Last updated 30 November 2026. Everything needed to continue this work on anothe
 | Item | State |
 |---|---|
 | Repository | `github.com/iLikeToLie/Project-Sirius` (renamed from `friis-rf-calculator`; GitHub forwards the old repo URL). |
-| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). |
-| Branch to work from | **`main`** (head `4200fed`, 23 November, merge of PR #18; `package.json` 1.13.0). Feature branches `feature/interference-avoidance` and `claude/dreamy-bell-a3obkr` are merged. |
+| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). |
+| Branch to work from | **`main`** (head `a2ece93`, 30 November, squash merge of PR #19; `package.json` 1.14.0). Feature branch `claude/epic-franklin-vhndjg` is merged. |
 | Tests | 475 unit tests across 38 files on `main` (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
 
 ### Recent work (30 November 2026)
@@ -25,7 +25,7 @@ PR #19 review fixes make linked separation recalculate the full budget along the
 
 | Version | PR | What it added |
 |---|---|---|
-| 1.14.0 | pending | Single-link Calculator (backlog item 10): elevation-correct pattern loss, read-only model gain, manual vs derived Other loss; Link details panel with protection margin, loss breakdown, copy budget, noise/SNR, EIRP, solve-for, waterfall, Fresnel/profile, sensitivity, channel and polarization inputs. Schema 10. |
+| 1.14.0 | #19 | Single-link Calculator (backlog item 10): elevation-correct pattern loss, read-only model gain, manual vs derived Other loss; Link details panel with protection margin, loss breakdown, copy budget, noise/SNR, EIRP, solve-for, waterfall, Fresnel/profile, sensitivity, channel and polarization inputs. Schema 10. |
 | 1.13.0 | #18 | Custom antenna point tables (schema 9), JSON and MSI files, 23 illustrative templates in four families with a hover polar preview, and a performance pass: chart library and Antennas tab load on first use (Calculator initial JS 497,976 to 280,851 bytes), debounced save flushed on page hide, drag re-evaluates only moved pairs, tile updates and map rotation once per frame. Merged 23 November. |
 | 1.12.0 | #15, #17 | Directional antennas: Antennas tab with a model library (up to 24 models; built-in Omni uses each sensor's gain; sector models own their gain, with horizontal and vertical beamwidths and front-to-back) and a polar plot; per-sensor model, azimuth, downtilt and Aim at with tracking; 3GPP TR 36.814 combined pattern loss on every Tx-Rx pair (both ends), the coverage map, free-space zones, and the Interference and Placement layers; beam wedge and drag/keyboard rotate on the map; "Rotate antenna" fix suggestion; drawer "Antenna pattern loss" metric; schema 8 (migrates, all sensors start on Omni). `src/lib/rf.ts` unchanged. |
 | 1.11.0 | #14 | Polish (hub decision D1): responsive nav with accessible names, compact phone header, favicon; toolbar More menu; readable sensor list that keeps the selection in view; legend tabs, Channel fieldset and card heights fixed; collision-aware marker labels; drawer chevron, metric tiles and Rx power meter (backlog item 5); Interference layer protected-limit equality safe; field key ignores names/selection/thresholds; zone grid memoised; elevation retry; frame-paced drawer resize; Guide text current. |
@@ -155,7 +155,7 @@ PR #19 review fixes make linked separation recalculate the full budget along the
 
 ## Open items
 
-- **Calculator:** web 1.14.0 (backlog item 10) is in PR #19; the review findings are fixed and resolved. It is waiting for the user's merge.
+- **Calculator:** web 1.14.0 (backlog item 10) is merged to `main` (PR #19, 30 November) and deployed.
 
 - **Old URL redirect:** create a public repo `iLikeToLie/friis-rf-calculator` with a redirect page to `/Project-Sirius/` (keep path and hash) and enable Pages. **First** run `git remote set-url origin https://github.com/iLikeToLie/Project-Sirius.git` in every clone, because creating that repo ends GitHub's forwarding of the old repo URL. This step was blocked by a permission prompt and is not done.
 - **Backlog:** item 1 (label-free street basemap, Protomaps or a OneMap style) is open; item 5 (drawer Rx meter) is done in 1.11.0. Item 8 (directional antennas) is done and merged (web 1.12.0). See `docs/BACKLOG.md`.
