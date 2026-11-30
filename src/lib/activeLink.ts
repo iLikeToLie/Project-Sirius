@@ -1,4 +1,5 @@
-import type { LinkInputs, MapScenario, Sensor } from '../types';
+import { frequencyRejectionDb, polarizationMismatchDb } from './isolation';
+import type { CalculatorSettings, LinkInputs, MapScenario, Sensor } from '../types';
 import type { GroundAt } from './elevation';
 import { toLatLon, toLocalM } from './geo';
 import { solveTxAlongBearing } from './linkGeometry';
@@ -70,11 +71,30 @@ function modelGainNote(map: MapScenario, sensor: Sensor): string | undefined {
   return model ? `Set by antenna model ${model.name}. Edit the model to change its gain.` : undefined;
 }
 
-export function activeLinkDetails(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null) {
+export function activeLinkDetails(state: LinkState & { calculator?: CalculatorSettings }, groundAt: GroundAt, pin: LinkPin | null = null) {
   const { map, inputs: shared } = state;
   const pair = activePair(map, groundAt, shared, pin);
   const manualOtherLossDb = shared.otherLossDb;
-  if (!pair) return { inputs: shared, elevationKnown: true, manualOtherLossDb, derivedOtherLossDb: 0, pair, propagationLossDb: 0, rejectionDb: 0, polarizationDb: 0, pattern: ZERO_PATTERN_LOSS, txGainNote: undefined, rxGainNote: undefined };
+  const sharedFrequencyGhz = shared.frequencyGhz;
+  if (!pair) {
+    const channel = state.calculator?.channel;
+    let rejectionDb = 0;
+    let polarizationDb = 0;
+    if (channel?.enabled) {
+      const operatingMhz = shared.frequencyGhz * 1000;
+      const tx = { fMhz: channel.txCentreMhz === 'default' ? operatingMhz : channel.txCentreMhz, bwMhz: channel.txBandwidthMhz };
+      const rx = {
+        fMhz: channel.rxCentreMhz === 'default' ? operatingMhz : channel.rxCentreMhz, bwMhz: channel.rxBandwidthMhz,
+        acrDb: channel.acrDb, mask: channel.rejectionMask,
+      };
+      // Identical passbands have zero rejection, including when their edges round in floating point.
+      if (tx.fMhz !== rx.fMhz || tx.bwMhz !== rx.bwMhz) rejectionDb = frequencyRejectionDb(tx, rx, channel.rejectionModel);
+      polarizationDb = polarizationMismatchDb(channel.txPolarization, channel.rxPolarization, channel.xpdDb);
+    }
+    const derivedOtherLossDb = rejectionDb + polarizationDb;
+    const inputs = derivedOtherLossDb === 0 ? shared : { ...shared, otherLossDb: manualOtherLossDb + derivedOtherLossDb };
+    return { inputs, elevationKnown: true, sharedFrequencyGhz, manualOtherLossDb, derivedOtherLossDb, pair, propagationLossDb: 0, rejectionDb, polarizationDb, pattern: ZERO_PATTERN_LOSS, txGainNote: undefined, rxGainNote: undefined };
+  }
   const { tx, rx } = pair;
   const distanceM = separationM(tx, rx, groundAt, map.useTerrainElevation);
   const { inputs, rejectionDb, polarizationDb, pattern } = pairLinkInputs(map, shared, tx, rx, distanceM, { elevationsM: pairElevationsM(tx, rx, groundAt, map.useTerrainElevation) });
@@ -82,7 +102,7 @@ export function activeLinkDetails(state: LinkState, groundAt: GroundAt, pin: Lin
   inputs.otherLossDb += propagation.lossDb;
   const elevationKnown = [tx, rx].every(s => groundOf(s, groundAt, map.useTerrainElevation) !== null) && Number.isFinite(propagation.lossDb);
   const derivedOtherLossDb = rejectionDb + polarizationDb + pattern.totalDb + propagation.lossDb;
-  return { inputs, elevationKnown, manualOtherLossDb, derivedOtherLossDb, pair, propagationLossDb: propagation.lossDb, rejectionDb, polarizationDb, pattern, txGainNote: modelGainNote(map, tx), rxGainNote: modelGainNote(map, rx) };
+  return { inputs, elevationKnown, sharedFrequencyGhz, manualOtherLossDb, derivedOtherLossDb, pair, propagationLossDb: propagation.lossDb, rejectionDb, polarizationDb, pattern, txGainNote: modelGainNote(map, tx), rxGainNote: modelGainNote(map, rx) };
 }
 
 export function activeInputs(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null): LinkInputs {

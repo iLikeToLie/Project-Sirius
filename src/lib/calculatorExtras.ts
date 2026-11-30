@@ -8,6 +8,9 @@ import { buildProfile, bullingtonLossDb, fresnelRadiusM } from './propagation';
 import { calculateLink, formatNumber, wavelengthM, type LinkResult } from './rf';
 import { thresholdSlantRangeM } from './thresholds';
 
+const FREQUENCY_REJECTION_LABEL = 'Frequency rejection';
+const DERIVED_POLARIZATION_LABEL = 'XPD / polarization (derived)';
+
 export function powerUnits(dbm: number) {
   const mw = 10 ** (dbm / 10);
   return { dbm, mw, w: mw / 1000 };
@@ -31,10 +34,12 @@ export function calculatorDetails(state: Pick<AppState, 'calculator' | 'map'>, l
     ['Obstruction / environment loss', inputs.obstructionLossDb],
     ['Other loss (manual)', link.manualOtherLossDb],
   ];
+  if (pair) losses.push(['Diffraction (propagation)', link.propagationLossDb]);
+  if (pair || settings.channel?.enabled) losses.push(
+    [FREQUENCY_REJECTION_LABEL, link.rejectionDb],
+    [DERIVED_POLARIZATION_LABEL, link.polarizationDb],
+  );
   if (pair) losses.push(
-    ['Diffraction (propagation)', link.propagationLossDb],
-    ['Frequency rejection', link.rejectionDb],
-    ['XPD / polarization (derived)', link.polarizationDb],
     ['Tx pattern loss', link.pattern.txDb],
     ['Rx pattern loss', link.pattern.rxDb],
   );
@@ -103,7 +108,9 @@ export function budgetSteps(inputs: LinkInputs, result: LinkResult, losses: [str
   const changes: [string, number][] = [
     ['Tx gain', inputs.txGainDbi],
     ['Free-space path loss', -result.fsplDb],
-    ...losses.slice(1).filter(([, loss]) => loss !== 0).map(([label, loss]): [string, number] => [label, -loss]),
+    ...losses.slice(1)
+      .filter(([label, loss]) => loss !== 0 || label === FREQUENCY_REJECTION_LABEL || label === DERIVED_POLARIZATION_LABEL)
+      .map(([label, loss]): [string, number] => [label, -loss]),
     ['Rx gain', inputs.rxGainDbi],
   ];
   if (inputs.txLossDb !== 0) changes.unshift(['Tx cable and connector loss', -inputs.txLossDb]);

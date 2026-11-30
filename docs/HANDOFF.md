@@ -15,6 +15,8 @@ Last updated 30 November 2026. Everything needed to continue this work on anothe
 
 On `claude/epic-franklin-vhndjg`, Calculator pattern loss now uses the active pair's real antenna elevations, matching Link workspace pair evaluation and the Link budget drawer. Model-owned gain fields are read-only and name the antenna model. Other loss shows the editable manual value and a separate map-derived amount, both included in the budget. The elevation callout covers missing interior terrain samples as well as endpoints.
 
+Backlog item 10 is implemented on the branch. Batch A adds protection margin and the Marginal interference verdict, a named loss breakdown, copyable budget text, thermal noise and SNR, and EIRP and power readouts. Batch B adds solve-for range, Tx power and gain, a budget waterfall, Fresnel clearance and path profiles, and per-input headroom sensitivity. Batch C adds optional manual channel rejection and polarization loss, with read-only settings for active map pairs. Scenario settings use schema 10 with defaults for older files. Browser verification is pending.
+
 ### Release history (newest first)
 
 | Version | PR | What it added |
@@ -148,7 +150,7 @@ On `claude/epic-franklin-vhndjg`, Calculator pattern loss now uses the active pa
 
 ## Open items
 
-- **Calculator (pending)** includes protection margin and Marginal interference status, loss breakdown with the active pair named, copy link budget, solve for range, power or gain, noise floor and SNR, EIRP and power units, budget waterfall, Fresnel clearance and path profile, per-input sensitivity, and channel and polarization inputs. See item 10 in `docs/BACKLOG.md`.
+- **Calculator:** browser verification for backlog item 10 is pending.
 
 - **Old URL redirect:** create a public repo `iLikeToLie/friis-rf-calculator` with a redirect page to `/Project-Sirius/` (keep path and hash) and enable Pages. **First** run `git remote set-url origin https://github.com/iLikeToLie/Project-Sirius.git` in every clone, because creating that repo ends GitHub's forwarding of the old repo URL. This step was blocked by a permission prompt and is not done.
 - **Backlog:** item 1 (label-free street basemap, Protomaps or a OneMap style) is open; item 5 (drawer Rx meter) is done in 1.11.0. Item 8 (directional antennas) is done and merged (web 1.12.0). See `docs/BACKLOG.md`.

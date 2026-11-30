@@ -272,9 +272,36 @@ describe('schema 10 Calculator settings', () => {
 
   it('round-trips settings and optional receiver noise figure', () => {
     const state = freshDefaultState();
-    state.calculator = { protectionMarginDb: 0, bandwidthMhz: 0.5, noiseFigureDb: 0, eirpLimitEnabled: true, eirpLimitDbm: -5 };
+    state.calculator = { ...state.calculator, protectionMarginDb: 0, bandwidthMhz: 0.5, noiseFigureDb: 0, eirpLimitEnabled: true, eirpLimitDbm: -5 };
     state.map.sensors.find(s => s.role === 'rx')!.noiseFigureDb = 0;
     expect(validateImport(JSON.parse(JSON.stringify(state)))).toEqual(state);
+  });
+
+  it('fills channel defaults in an existing schema 10 file', () => {
+    const state = freshDefaultState();
+    const { channel, ...calculator } = state.calculator!;
+    expect(channel?.enabled).toBe(false);
+    expect(validateImport({ ...state, calculator })).toEqual(state);
+  });
+
+  it('round-trips valid manual channel and mask settings', () => {
+    const state = freshDefaultState();
+    state.calculator!.channel = {
+      enabled: true, txCentreMhz: 2400, rxCentreMhz: 2450, txBandwidthMhz: 5, rxBandwidthMhz: 10,
+      rejectionModel: 'mask', acrDb: 0, rejectionMask: [{ offsetMhz: 1, rejectionDb: 0 }, { offsetMhz: 5, rejectionDb: 10 }],
+      txPolarization: 'RHCP', rxPolarization: 'LHCP', xpdDb: 0,
+    };
+    expect(validateImport(JSON.parse(JSON.stringify(state)))).toEqual(state);
+  });
+
+  it('defaults malformed manual channel fields independently', () => {
+    const state = freshDefaultState();
+    const raw = { ...state, calculator: { ...state.calculator, channel: {
+      enabled: true, txCentreMhz: -1, rxCentreMhz: '2400', txBandwidthMhz: 0, rxBandwidthMhz: -1,
+      rejectionModel: 'invalid', acrDb: -1, rejectionMask: [{ offsetMhz: 20, rejectionDb: 10 }, { offsetMhz: 10, rejectionDb: 5 }],
+      txPolarization: 'invalid', rxPolarization: 'H', xpdDb: -1,
+    } } };
+    expect(normalizeState(raw).calculator?.channel).toEqual({ ...state.calculator!.channel, enabled: true, rxPolarization: 'H' });
   });
 
   it('defaults malformed Calculator settings independently', () => {

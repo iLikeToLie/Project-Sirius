@@ -80,6 +80,36 @@ describe('Calculator link details', () => {
     expect(html).toContain('Copy link budget');
   });
 
+  it('reads each linked centre using the shared scenario default and hides manual controls', () => {
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    tx.frequencyGhz = 2.45;
+    rx.frequencyGhz = 'default';
+    state.map.rejectionModel = 'mask';
+    state.map.crossPolarDiscriminationDb = 19;
+    state.calculator!.channel!.enabled = true;
+    const html = renderCalculator(state);
+    expect(html).toContain('Set in the Link workspace');
+    expect(html).toContain('Tx centre</dt><dd>2450 MHz');
+    expect(html).toContain('Rx centre</dt><dd>5800 MHz');
+    expect(html).toContain('Rejection model</dt><dd>Stepped mask');
+    expect(html).toContain('XPD</dt><dd>19 dB');
+    expect(html).not.toContain('Apply channel and polarization losses');
+  });
+
+  it('opens manual channel settings with operating-frequency defaults and the selected mask editor', () => {
+    const state = freshDefaultState();
+    state.map.sensors = [];
+    const disabled = renderCalculator(state);
+    expect(disabled).toContain('<summary>Channel and polarization</summary>');
+    expect(disabled).not.toContain('Tx centre</span>');
+    Object.assign(state.calculator!.channel!, { enabled: true, rejectionModel: 'mask' });
+    const enabled = renderCalculator(state);
+    expect(enabled).toMatch(/Tx centre<\/span><div[^>]*><input[^>]*disabled[^>]*value="5800"/);
+    expect(enabled).toContain('Tx polarization</span>');
+    expect(enabled).toContain('Add mask step');
+  });
+
   it('offers editable manual defaults and hides map-derived loss rows', () => {
     const state = freshDefaultState();
     state.map.sensors = [];

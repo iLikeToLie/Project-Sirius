@@ -1,5 +1,5 @@
 import { DEFAULT_CALCULATOR, DEFAULT_TERRAIN, freshDefaultState, mapForPlacements, workspaceForDistance } from '../data/defaults';
-import type { AntennaModel, AntennaPlacement, AppState, LinkInputs, LinkWorkspace, MapScenario, Sensor, TerrainSettings } from '../types';
+import type { AntennaModel, AntennaPlacement, AppState, CalculatorChannelSettings, LinkInputs, LinkWorkspace, MapScenario, Sensor, TerrainSettings } from '../types';
 import { antennaElevationM, isValidPlacement } from './linkGeometry';
 import { defaultSensorAntenna, isAntennaModel, isSensorAntenna, MAX_ANTENNA_MODELS, newSectorModel, normAzimuth, OMNI_MODEL_ID } from './antenna';
 import { MAX_SENSORS } from './sensors';
@@ -182,6 +182,32 @@ function readMap(value: unknown): MapScenario | undefined {
   };
 }
 
+function readCalculatorChannel(value: unknown): CalculatorChannelSettings {
+  const channel = isRecord(value) ? value : {};
+  const defaults = DEFAULT_CALCULATOR.channel;
+  const mask = Array.isArray(channel.rejectionMask) ? Array.from(channel.rejectionMask) : undefined;
+  const positive = (value: unknown, fallback: number) => isFiniteNumber(value) && value > 0 ? value : fallback;
+  const nonnegative = (value: unknown, fallback: number) => isFiniteNumber(value) && value >= 0 ? value : fallback;
+  const centre = (value: unknown) => isFiniteNumber(value) && value > 0 ? value : 'default';
+  const polarization = (value: unknown, fallback: Sensor['polarization']) =>
+    value === 'V' || value === 'H' || value === 'RHCP' || value === 'LHCP' ? value : fallback;
+  return {
+    enabled: typeof channel.enabled === 'boolean' ? channel.enabled : defaults.enabled,
+    txCentreMhz: centre(channel.txCentreMhz),
+    rxCentreMhz: centre(channel.rxCentreMhz),
+    txBandwidthMhz: positive(channel.txBandwidthMhz, defaults.txBandwidthMhz),
+    rxBandwidthMhz: positive(channel.rxBandwidthMhz, defaults.rxBandwidthMhz),
+    rejectionModel: channel.rejectionModel === 'mask' ? 'mask' : defaults.rejectionModel,
+    acrDb: nonnegative(channel.acrDb, defaults.acrDb),
+    rejectionMask: isRejectionMask(mask)
+      ? mask.map(({ offsetMhz, rejectionDb }) => ({ offsetMhz, rejectionDb }))
+      : defaultRejectionMask(),
+    txPolarization: polarization(channel.txPolarization, defaults.txPolarization),
+    rxPolarization: polarization(channel.rxPolarization, defaults.rxPolarization),
+    xpdDb: nonnegative(channel.xpdDb, defaults.xpdDb),
+  };
+}
+
 export function normalizeState(saved?: unknown): AppState {
   const defaults = freshDefaultState();
   if (!isRecord(saved)) return defaults;
@@ -192,6 +218,7 @@ export function normalizeState(saved?: unknown): AppState {
   return {
     schemaVersion: 10,
     calculator: {
+      channel: readCalculatorChannel(c.channel),
       protectionMarginDb: isFiniteNumber(c.protectionMarginDb) && c.protectionMarginDb >= 0 ? c.protectionMarginDb : DEFAULT_CALCULATOR.protectionMarginDb,
       bandwidthMhz: isFiniteNumber(c.bandwidthMhz) && c.bandwidthMhz > 0 ? c.bandwidthMhz : DEFAULT_CALCULATOR.bandwidthMhz,
       noiseFigureDb: isFiniteNumber(c.noiseFigureDb) && c.noiseFigureDb >= 0 ? c.noiseFigureDb : DEFAULT_CALCULATOR.noiseFigureDb,

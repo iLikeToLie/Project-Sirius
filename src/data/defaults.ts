@@ -1,7 +1,7 @@
 import { defaultSensorAntenna } from '../lib/antenna';
 import { offsetLatLon, SG_REFERENCE } from '../lib/geo';
 import { defaultRejectionMask } from '../lib/isolation';
-import type { AppState, CalculatorSettings, LinkInputs, LinkWorkspace, MapScenario, PlacementScenario, TerrainSettings } from '../types';
+import type { AppState, CalculatorChannelSettings, CalculatorSettings, LinkInputs, LinkWorkspace, MapScenario, PlacementScenario, TerrainSettings } from '../types';
 
 const placementRows: Omit<PlacementScenario, 'id'>[] = [
   { name: 'Rooftop direct LOS', distanceM: 250, txGainDbi: 14, rxGainDbi: 15, txLossDb: 1.2, rxLossDb: 0.8, polarizationLossDb: 0.2, obstructionLossDb: 0.5, otherLossDb: 0.3 },
@@ -90,7 +90,12 @@ const DEFAULT_INPUTS: LinkInputs = {
 
 const defaultPlacements = workspaceForDistance(500);
 
-export const DEFAULT_CALCULATOR: CalculatorSettings = {
+export const DEFAULT_CALCULATOR: CalculatorSettings & { channel: CalculatorChannelSettings } = {
+  channel: {
+    enabled: false, txCentreMhz: 'default', rxCentreMhz: 'default', txBandwidthMhz: 20, rxBandwidthMhz: 20,
+    rejectionModel: 'simple', acrDb: 30, rejectionMask: defaultRejectionMask(),
+    txPolarization: 'V', rxPolarization: 'V', xpdDb: 15,
+  },
   protectionMarginDb: 3, bandwidthMhz: 20, noiseFigureDb: 6, eirpLimitEnabled: false, eirpLimitDbm: 30,
 };
 

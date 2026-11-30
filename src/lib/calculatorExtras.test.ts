@@ -13,6 +13,67 @@ const detailsFor = (state = freshDefaultState(), groundAt: Parameters<typeof act
 };
 
 describe('Calculator readouts', () => {
+  it('preserves the Version 3 default budget with channel settings disabled or neutral', () => {
+    const state = freshDefaultState();
+    state.map.sensors = [];
+    const workbook = calculateLink(state.inputs, state.linkObjective);
+    expect(workbook.receivedPowerDbm).toBeCloseTo(-51.187959957979174, 10);
+    expect(detailsFor(state).result).toEqual(workbook);
+    const channel = state.calculator!.channel!;
+    state.calculator!.channel = { ...channel, rxCentreMhz: 900, rxPolarization: 'H' };
+    expect(detailsFor(state).result).toEqual(workbook);
+    state.calculator!.channel = { ...channel, enabled: true };
+    const neutral = detailsFor(state);
+    expect(neutral.result).toEqual(workbook);
+    expect(budgetSteps(neutral.link.inputs, neutral.result, neutral.details.losses).map(step => step.label))
+      .toEqual(expect.arrayContaining(['Frequency rejection', 'XPD / polarization (derived)']));
+    state.inputs.frequencyGhz = 2.4137;
+    expect(detailsFor(state).result).toEqual(calculateLink(state.inputs, state.linkObjective));
+  });
+
+  it.each([['simple', 22], ['mask', 45]] as const)('applies manual %s rejection and XPD through the budget', (rejectionModel, rejectionDb) => {
+    const state = freshDefaultState();
+    state.map.sensors = [];
+    const baseline = detailsFor(state).result;
+    state.calculator!.channel = {
+      ...state.calculator!.channel!, enabled: true, txCentreMhz: 2400, rxCentreMhz: 2445,
+      acrDb: 22, rejectionModel, rxPolarization: 'H',
+    };
+    const { link, details, result } = detailsFor(state);
+    expect(result.fsplDb).toBe(baseline.fsplDb);
+    expect(result.totalLossDb).toBe(baseline.totalLossDb + rejectionDb + 15);
+    expect(details.losses).toContainEqual(['Frequency rejection', rejectionDb]);
+    expect(details.losses).toContainEqual(['XPD / polarization (derived)', 15]);
+    const steps = budgetSteps(link.inputs, result, details.losses);
+    expect(steps.map(step => step.label)).toContain('Frequency rejection');
+    expect(steps.map(step => step.label)).toContain('XPD / polarization (derived)');
+    const copy = formatLinkBudget(link.inputs, result, details, state.linkObjective, 'test');
+    expect(copy).toContain(`Frequency rejection: ${rejectionDb}.00 dB`);
+    expect(copy).toContain('XPD / polarization (derived): 15.00 dB');
+  });
+
+  it('applies overlap rejection from unequal bandwidths at the operating centre', () => {
+    const state = freshDefaultState();
+    state.map.sensors = [];
+    state.calculator!.channel = { ...DEFAULT_CALCULATOR.channel, enabled: true, rxBandwidthMhz: 10 };
+    const { link } = detailsFor(state);
+    expect(link.rejectionDb).toBeCloseTo(3.0103, 4);
+    expect(link.polarizationDb).toBe(0);
+  });
+
+  it('ignores manual channel settings when a map pair is active', () => {
+    const state = freshDefaultState();
+    const rx = state.map.sensors.find(sensor => sensor.role === 'rx')!;
+    rx.frequencyGhz = 4;
+    rx.polarization = 'H';
+    const baseline = detailsFor(state);
+    state.calculator!.channel = { ...state.calculator!.channel!, enabled: true, rxCentreMhz: 900, rxPolarization: 'H', xpdDb: 40 };
+    const linked = detailsFor(state);
+    expect(linked).toEqual(baseline);
+    expect(linked.link.rejectionDb).toBe(rx.acrDb);
+    expect(linked.link.polarizationDb).toBe(15);
+  });
+
   it('accounts for every loss in the active map pair', () => {
     const state = freshDefaultState();
     const [tx, rx] = state.map.sensors;

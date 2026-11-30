@@ -152,7 +152,22 @@ export interface MapScenario {
   buildings: boolean;
 }
 
+export interface CalculatorChannelSettings {
+  enabled: boolean;
+  txCentreMhz: number | 'default';
+  rxCentreMhz: number | 'default';
+  txBandwidthMhz: number;
+  rxBandwidthMhz: number;
+  rejectionModel: MapScenario['rejectionModel'];
+  acrDb: number;
+  rejectionMask: RejectionStep[];
+  txPolarization: Sensor['polarization'];
+  rxPolarization: Sensor['polarization'];
+  xpdDb: number;
+}
+
 export interface CalculatorSettings {
+  channel?: CalculatorChannelSettings;
   protectionMarginDb: number;
   bandwidthMhz: number;
   noiseFigureDb: number;
