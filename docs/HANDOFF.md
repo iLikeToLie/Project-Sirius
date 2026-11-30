@@ -1,6 +1,6 @@
 # Handoff — Friis RF calculator / Link workspace
 
-Last updated 23 November 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
+Last updated 30 November 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
 
 ## Where things stand
 
@@ -11,10 +11,21 @@ Last updated 23 November 2026. Everything needed to continue this work on anothe
 | Branch to work from | **`main`** (head `4200fed`, 23 November, merge of PR #18; `package.json` 1.13.0). Feature branches `feature/interference-avoidance` and `claude/dreamy-bell-a3obkr` are merged. |
 | Tests | 475 unit tests across 38 files on `main` (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
 
+### Recent work (30 November 2026)
+
+On `claude/epic-franklin-vhndjg`, Calculator pattern loss now uses the active pair's real antenna elevations, matching Link workspace pair evaluation and the Link budget drawer. Model-owned gain fields are read-only and name the antenna model. Other loss shows the editable manual value and a separate map-derived amount, both included in the budget. The elevation callout covers missing interior terrain samples as well as endpoints.
+
+Backlog item 10 is implemented on the branch. Batch A adds protection margin and the Marginal interference verdict, a named loss breakdown, copyable budget text, thermal noise and SNR, and EIRP and power readouts. Batch B adds solve-for range, Tx power and gain, a budget waterfall, Fresnel clearance and path profiles, and per-input headroom sensitivity. Batch C adds optional manual channel rejection and polarization loss, with read-only settings for active map pairs. Scenario settings use schema 10 with defaults for older files. Checked in Chromium at 1440 px and 390 px (30 Nov): no page-level horizontal scroll and no console errors; the Link details panel spans the full Calculator width in two columns on wide screens. PR #19 review (30 Nov) confirmed clipboard copy in Chromium at both widths; the app has a dark theme only, so there is no light-theme check.
+
+PR #19 review fixes make linked separation recalculate the full budget along the current bearing, retain manual channel and polarization losses in both sweeps, use the enabled Rx channel bandwidth for manual noise estimates, share each linked receiver's stored noise figure with the workspace, and preserve small powers in copied budgets. The Calculator now flags provisional received power, gates power and gain Apply on active-path readiness, and offers Retry after building or terrain tile fetches are exhausted. Scenario schema remains 10.
+
+- PR #19 follow-up verifies tile coverage before applying a solved range, reports the terrain coverage limit, and includes rooftop heights when placing Tx at the requested slant range.
+
 ### Release history (newest first)
 
 | Version | PR | What it added |
 |---|---|---|
+| 1.14.0 | pending | Single-link Calculator (backlog item 10): elevation-correct pattern loss, read-only model gain, manual vs derived Other loss; Link details panel with protection margin, loss breakdown, copy budget, noise/SNR, EIRP, solve-for, waterfall, Fresnel/profile, sensitivity, channel and polarization inputs. Schema 10. |
 | 1.13.0 | #18 | Custom antenna point tables (schema 9), JSON and MSI files, 23 illustrative templates in four families with a hover polar preview, and a performance pass: chart library and Antennas tab load on first use (Calculator initial JS 497,976 to 280,851 bytes), debounced save flushed on page hide, drag re-evaluates only moved pairs, tile updates and map rotation once per frame. Merged 23 November. |
 | 1.12.0 | #15, #17 | Directional antennas: Antennas tab with a model library (up to 24 models; built-in Omni uses each sensor's gain; sector models own their gain, with horizontal and vertical beamwidths and front-to-back) and a polar plot; per-sensor model, azimuth, downtilt and Aim at with tracking; 3GPP TR 36.814 combined pattern loss on every Tx-Rx pair (both ends), the coverage map, free-space zones, and the Interference and Placement layers; beam wedge and drag/keyboard rotate on the map; "Rotate antenna" fix suggestion; drawer "Antenna pattern loss" metric; schema 8 (migrates, all sensors start on Omni). `src/lib/rf.ts` unchanged. |
 | 1.11.0 | #14 | Polish (hub decision D1): responsive nav with accessible names, compact phone header, favicon; toolbar More menu; readable sensor list that keeps the selection in view; legend tabs, Channel fieldset and card heights fixed; collision-aware marker labels; drawer chevron, metric tiles and Rx power meter (backlog item 5); Interference layer protected-limit equality safe; field key ignores names/selection/thresholds; zone grid memoised; elevation retry; frame-paced drawer resize; Guide text current. |
@@ -87,13 +98,13 @@ Last updated 23 November 2026. Everything needed to continue this work on anothe
 - **Shared settings:** sensors default to the shared operating frequency; web 1.9.0 permits per-sensor overrides and bandwidths.
 - **Interference (2 Nov):** default aggregation applies to avoidance receivers only; default protection margin is 3 dB with receiver overrides. Desired links require 10 dB C/I by default. Both receiver rejection models retain values when toggled; XPD is a fixed adjustable input (15 dB default).
 - **Directional antennas (16 Nov, hub D10 and chat):** the antenna library lives in its own Antennas tab. The model owns the gain; pointing (azimuth, downtilt, Aim at) is per sensor, on the map card and in the tab. The vertical pattern and downtilt are included, with a "Rotate antenna" fix suggestion, aim tracking and drag to rotate on the map.
-- **Calculator scope:** `src/lib/rf.ts` is unchanged from `main`. The Calculator retains raw single-link statuses without a protection margin; its version chips and guide still say 1.8.0. Earlier branch work changed pair-pin integration in `src/App.tsx`; Task 15 leaves that file untouched. The package and release documentation identify the workspace release as 1.9.0.
+- **Calculator calculation and version:** the Version 3 workbook default calculation in `src/lib/rf.ts` is preserved. The Calculator uses single-link statuses and reads the app version from `package.json` for its version chips and Guide.
 - **Map:** a terrain map of **Singapore**, not satellite, using MapLibre + OneMap Grey (Plain terrain is an option). Layout **B**: full-bleed map with floating cards, desktop-first.
 - **Zones:** range zones use the **linked receiver's** settings.
 - **Terrain:** terrain should **block links** (frequency-dependent), with a **radial coverage map** like `Reference Images/`.
 - **Buildings (1.10.0):** class-default heights where none is known (drawn fainter), per-sensor mount (roof by default), Buildings off by default (decisions D6–D8, 8 Nov). Data from Overture Maps and the NUS HDB model.
 - **Elevation source:** **ALOS AW3D30 v4** tiles `N001E103` and `N001E104`. Publishing the derived tiles is fine (`public/dem/` is committed).
-- **Calculator merge:** the Link workspace will eventually absorb **all Calculator functionality**. Don't optimise the Calculator tab further.
+- **Calculator scope (30 Nov, reverses the earlier merge plan):** the Calculator stays and is being improved, but remains a single Tx -> single Rx tool; multi-Tx/multi-Rx work (aggregation, matrices, placement layers, desired-transmitter sets) stays in the Link workspace.
 - **Floating cards** must be smaller. The **link objective** and the **frequency-scaled transmit animation** must be retained.
 
 ## Calls made by the assistant (user may revisit)
@@ -143,6 +154,8 @@ Last updated 23 November 2026. Everything needed to continue this work on anothe
 - Fixed in 1.11.0 (branch): elevation tiles now retry after network errors; the zone ground grid is memoised; the drawer no longer covers the sensor list; favicon added; nav buttons keep labels at every width.
 
 ## Open items
+
+- **Calculator:** web 1.14.0 (backlog item 10) is in PR #19; the review findings are fixed and resolved. It is waiting for the user's merge.
 
 - **Old URL redirect:** create a public repo `iLikeToLie/friis-rf-calculator` with a redirect page to `/Project-Sirius/` (keep path and hash) and enable Pages. **First** run `git remote set-url origin https://github.com/iLikeToLie/Project-Sirius.git` in every clone, because creating that repo ends GitHub's forwarding of the old repo URL. This step was blocked by a permission prompt and is not done.
 - **Backlog:** item 1 (label-free street basemap, Protomaps or a OneMap style) is open; item 5 (drawer Rx meter) is done in 1.11.0. Item 8 (directional antennas) is done and merged (web 1.12.0). See `docs/BACKLOG.md`.

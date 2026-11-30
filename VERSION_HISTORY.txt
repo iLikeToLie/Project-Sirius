@@ -682,3 +682,44 @@ Presets are illustrative: replace with manufacturer data. Two pattern cuts
 and their combined-loss cap approximate a 3D radiation pattern. Custom cuts
 use linear interpolation; resolved field calculations use one-degree samples.
 UI editing and file controls are integrated separately in the UI worktree.
+
+-------------------------------------------------------------------------------
+Web Version 1.14.0 (based on workbook Version 3)
+Target deployment: https://iliketolie.github.io/Project-Sirius/
+Date: 2026-11-30
+Status: branch claude/epic-franklin-vhndjg; pull request open, not merged.
+
+Function:
+Single-link Calculator improvements (backlog item 10). The Calculator stays a
+one Tx, one Rx tool; multi-sensor work stays in the Link workspace.
+
+Key changes:
+- Fixes: active-pair pattern loss uses both antenna elevations (matches the
+  Link budget drawer); gain owned by an antenna model is read-only and names
+  the model; Other loss shows the manual value with map-derived loss noted
+  separately; the elevation callout covers missing interior terrain samples.
+- New Link details panel: protection margin with a Marginal interference
+  verdict (raw status unchanged), named loss breakdown, copy link budget as
+  text, thermal noise floor and SNR with an I/N threshold preview, power in
+  dBm/mW/W with boresight EIRP and an optional EIRP limit.
+- Solve for range, Tx power or gain change to meet the objective's target,
+  with Apply buttons; budget waterfall chart with a numeric table; Fresnel
+  clearance (manual) and path profile (map pair); per-input sensitivity.
+- Optional channel and polarization inputs for manual links, reusing the
+  workspace rejection and polarization functions; a map pair shows its
+  workspace values read-only.
+- Scenario schema 10 stores Calculator settings; older files get defaults.
+- PR #19 review fixes: linked separation scans the full budget along the
+  current bearing; sweeps keep manual channel and polarization losses;
+  manual noise uses the enabled Rx channel bandwidth; Calculator and Link
+  workspace share receiver noise figure; copied budgets preserve small powers.
+- PR #19 follow-up: Verify tile coverage before Apply, report the terrain
+  coverage limit, and include rooftop heights in slant-range edits.
+- PR #19 follow-up: flag provisional received power, gate power and gain
+  Apply on active-path data, and offer Retry for failed path tiles.
+- 513 unit tests pass across 41 files. Checked in Chromium at 1440 and
+  390 px wide.
+Calculation scope and limitations:
+The Version 3 Friis engine is unchanged. Manual separation, power and gain
+solves and sensitivity hold other losses fixed. Noise and SNR are
+thermal-noise estimates. EIRP is boresight and excludes pattern loss.

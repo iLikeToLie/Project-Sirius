@@ -28,9 +28,18 @@ describe('building tiles', () => {
     expect(sample.kindAt(at)).toBe(1);
     expect(sample(offsetLatLon(at, 30, 30))).toBe(0);
   });
-  it('reads missing and empty tiles as no building', () => {
-    expect(createBuildingSampler(() => undefined)(at)).toBe(0);
-    expect(createBuildingSampler(() => 'empty').kindAt(at)).toBe(0);
+  it('distinguishes an unknown tile from one that resolves empty', () => {
+    let loaded = false;
+    const sample = createBuildingSampler((_, tx, ty) => tx === x && ty === y && !loaded ? undefined : 'empty');
+    const west = offsetLatLon(at, -1_500, 0);
+    const east = offsetLatLon(at, 1_500, 0);
+    expect(sample(at)).toBe(0);
+    expect(sample.isKnown(at)).toBe(false);
+    expect(sample.isPathKnown(west, east)).toBe(false);
+    loaded = true;
+    expect(sample.kindAt(at)).toBe(0);
+    expect(sample.isKnown(at)).toBe(true);
+    expect(sample.isPathKnown(west, east)).toBe(true);
   });
   it('attaches buildings to a ground sampler without changing ground', () => {
     const surface = withBuildings(() => 7, () => 20);
@@ -106,7 +115,7 @@ describe('schema 7', () => {
     delete saved.map.buildings;
     for (const s of saved.map.sensors) delete s.mount;
     const loaded = normalizeState(saved);
-    expect(loaded.schemaVersion).toBe(9);
+    expect(loaded.schemaVersion).toBe(10);
     expect(loaded.map.buildings).toBe(false);
     expect(loaded.map.sensors.every((s) => s.mount === 'roof')).toBe(true);
   });

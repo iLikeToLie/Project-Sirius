@@ -38,7 +38,7 @@ export function sumDbm(powers: number[]): number {
 const verdict = (power: number, threshold: number, margin: number): InterferenceStatus =>
   power >= threshold ? 'Possible interference' : power > threshold - margin ? 'Marginal interference' : 'Below interference threshold';
 
-export function pairVerdict(p: PairResult, rx: Sensor, marginDb: number): InterferenceStatus | 'Invalid input' {
+export function pairVerdict(p: Pick<PairResult, 'elevationKnown' | 'result'>, rx: Pick<Sensor, 'interferenceThresholdDbm'>, marginDb: number): InterferenceStatus | 'Invalid input' {
   if (!p.elevationKnown || !p.result.valid || !Number.isFinite(p.result.receivedPowerDbm) ||
     !Number.isFinite(rx.interferenceThresholdDbm) || !Number.isFinite(marginDb) || marginDb < 0) return 'Invalid input';
   return verdict(p.result.receivedPowerDbm, rx.interferenceThresholdDbm, marginDb);

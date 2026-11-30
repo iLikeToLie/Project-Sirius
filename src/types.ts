@@ -126,6 +126,7 @@ export interface Sensor {
   requiredCiDb: number;
   frequencyGhz: 'default' | number;
   bandwidthMhz: number;
+  noiseFigureDb?: number;
   acrDb: number;
   rejectionMask: RejectionStep[];
   polarization: 'V' | 'H' | 'RHCP' | 'LHCP';
@@ -151,8 +152,32 @@ export interface MapScenario {
   buildings: boolean;
 }
 
+export interface CalculatorChannelSettings {
+  enabled: boolean;
+  txCentreMhz: number | 'default';
+  rxCentreMhz: number | 'default';
+  txBandwidthMhz: number;
+  rxBandwidthMhz: number;
+  rejectionModel: MapScenario['rejectionModel'];
+  acrDb: number;
+  rejectionMask: RejectionStep[];
+  txPolarization: Sensor['polarization'];
+  rxPolarization: Sensor['polarization'];
+  xpdDb: number;
+}
+
+export interface CalculatorSettings {
+  channel?: CalculatorChannelSettings;
+  protectionMarginDb: number;
+  bandwidthMhz: number;
+  noiseFigureDb: number;
+  eirpLimitEnabled: boolean;
+  eirpLimitDbm: number;
+}
+
 export interface AppState {
-  schemaVersion: 9;
+  schemaVersion: 10;
+  calculator?: CalculatorSettings;
   linkObjective: LinkObjective;
   inputs: LinkInputs;
   distanceSweep: DistanceSweepSettings;

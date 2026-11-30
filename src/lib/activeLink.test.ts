@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_STATE } from '../data/defaults';
 import type { MapScenario, Sensor, SensorRole } from '../types';
 import { activeElevationKnown, activeInputs, activePair, applyInputEdit, zoneReceiver, type LinkState } from './activeLink';
+import { withBuildings } from './buildings';
+import { newSectorModel } from './antenna';
+import { calculateLink } from './rf';
 import type { GroundAt } from './elevation';
 import { offsetLatLon, SG_REFERENCE, toLocalM } from './geo';
 import { addSensor, createSensor, evaluatePairs, receiverSummary } from './sensors';
@@ -125,6 +128,22 @@ describe('active link', () => {
     expect(activeElevationKnown({ ...s, map: { ...s.map, useTerrainElevation: false } }, () => null)).toBe(true);
   });
 
+  it('matches pair evaluation for a downtilted sector at unequal antenna elevations', () => {
+    const model = { ...newSectorModel([]), verticalBeamwidthDeg: 8 };
+    const tx = { ...T1, aglM: 20, antenna: { ...T1.antenna, modelId: model.id, azimuthDeg: 90, downtiltDeg: 12 } };
+    const m = map([tx, R1], { selectedId: R1.id, antennaModels: [model], useTerrainElevation: true });
+    const ground: GroundAt = p => p.lon === tx.lon ? 80 : 0;
+    const [pair] = evaluatePairs(m, DEFAULT_STATE.inputs, ground);
+    expect(calculateLink(activeInputs(state(m), ground), 'desired').receivedPowerDbm).toBeCloseTo(pair.result.receivedPowerDbm, 10);
+  });
+
+  it('reports missing terrain between known endpoints but allows free-space results', () => {
+    const m = map([T1, R1], { selectedId: R1.id, useTerrainElevation: true, propagationModel: 'terrain' });
+    const gap: GroundAt = p => p.lon > T1.lon && p.lon < R1.lon ? null : 0;
+    expect(activeElevationKnown(state(m), gap)).toBe(false);
+    expect(activeElevationKnown(state({ ...m, propagationModel: 'free-space' }), gap)).toBe(true);
+  });
+
   it('falls back to the stored inputs without a pair', () => {
     const s = state(map([T1]));
     expect(activeInputs(s, flat)).toEqual(s.inputs);
@@ -220,4 +239,18 @@ describe('strongest link with unknown ground', () => {
     expect(activePair(m, groundAt, DEFAULT_STATE.inputs)?.tx.id).toBe(T1.id);
     expect(activePair(m, flat, DEFAULT_STATE.inputs)?.tx.id).toBe(T2.id);
   });
+});
+
+it('uses the roof at the candidate position to apply a 125 m slant range', () => {
+  const tx = { ...T1, ...offsetLatLon(SG_REFERENCE, 200, 0), aglM: 10 };
+  const rx = { ...R1, ...SG_REFERENCE, aglM: 10, mount: 'street' } as const;
+  const state = { inputs: DEFAULT_STATE.inputs, map: map([{ ...tx, mount: 'roof' }, rx], {
+    selectedId: rx.id, propagationModel: 'terrain', buildings: true, useTerrainElevation: false,
+  }) };
+  const origin = toLocalM(rx);
+  const groundAt = withBuildings(flat, p => toLocalM(p).xM - origin.xM < 150 ? 100 : 0);
+  const edited = applyInputEdit(state, 'distanceM', 125, groundAt);
+  if (!edited.ok) throw new Error(edited.reason);
+  expect(activeInputs(edited.state, groundAt).distanceM).toBeCloseTo(125, 2);
+  expect(applyInputEdit(state, 'distanceM', 75, groundAt).ok).toBe(false);
 });

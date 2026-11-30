@@ -13,17 +13,18 @@ export function statusTone(status: ScreeningStatus): 'good' | 'safe' | 'warning'
   return 'danger';
 }
 
-export function NumberField({ label, value, unit, onChange, min, step = 'any', help }: {
-  label: string; value: number; unit: string; onChange: (value: number) => void; min?: number; step?: number | 'any'; help?: string;
+export function NumberField({ label, value, unit, onChange, min, step = 'any', help, readOnly }: {
+  label: string; value: number; unit: string; onChange: (value: number) => void | string; min?: number; step?: number | 'any'; help?: string; readOnly?: boolean;
 }) {
+  const [error, setError] = useState('');
   return (
     <label className="field">
       <span>{label}</span>
       <div className="input-with-unit">
-        <input type="number" value={Number.isFinite(value) ? value : ''} min={min} step={step} onChange={(event) => onChange(event.target.value === '' ? NaN : Number(event.target.value))} />
+        <input type="number" value={Number.isFinite(value) ? value : ''} min={min} step={step} readOnly={readOnly} aria-invalid={!readOnly && error ? true : undefined} onChange={(event) => setError(onChange(event.target.value === '' ? NaN : Number(event.target.value)) ?? '')} />
         <b>{unit}</b>
       </div>
-      {help && <small>{help}</small>}
+      {!readOnly && error ? <small className="field-error" role="alert">{error}</small> : help && <small>{help}</small>}
     </label>
   );
 }
@@ -33,19 +34,20 @@ export function Metric({ label, value, unit, note }: { label: string; value: str
 }
 
 /** A numeric field that validates and commits on Enter or blur, so partial typing never moves anything. */
-export function CommitField({ label, value, unit, onCommit, help, disabled, ariaLabel }: {
-  label: string; value: number; unit: string; onCommit: (value: number) => string | undefined; help?: string; disabled?: boolean; ariaLabel?: string;
+export function CommitField({ label, value, unit, onCommit, help, disabled, ariaLabel, preservePrecision }: {
+  label: string; value: number; unit: string; onCommit: (value: number) => string | undefined; help?: string; disabled?: boolean; ariaLabel?: string; preservePrecision?: boolean;
 }) {
   const [text, setText] = useState(String(value));
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!editing) setText(Number.isFinite(value) ? String(Number(value.toFixed(2))) : ''); }, [value, editing]);
+  const displayValue = Number.isFinite(value) ? String(preservePrecision ? value : Number(value.toFixed(2))) : '';
+  useEffect(() => { if (!editing) setText(displayValue); }, [displayValue, editing]);
   const commit = () => {
     setEditing(false);
     const parsed = text.trim() === '' ? NaN : Number(text);
     const message = Number.isFinite(parsed) ? onCommit(parsed) : 'Enter a number.';
     setError(message ?? '');
-    if (message) setText(String(Number(value.toFixed(2))));
+    if (message) setText(displayValue);
   };
   return (
     <label className="field">

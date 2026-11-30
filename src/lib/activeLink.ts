@@ -1,9 +1,11 @@
-import type { LinkInputs, MapScenario, Sensor } from '../types';
+import { frequencyRejectionDb, polarizationMismatchDb } from './isolation';
+import type { CalculatorSettings, LinkInputs, MapScenario, Sensor } from '../types';
+import { buildingsOf } from './buildings';
 import type { GroundAt } from './elevation';
 import { toLatLon, toLocalM } from './geo';
 import { solveTxAlongBearing } from './linkGeometry';
-import { applyAimTracking, findModel, OMNI_MODEL_ID } from './antenna';
-import { evaluatePairs, groundOf, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
+import { applyAimTracking, findModel, OMNI_MODEL_ID, ZERO_PATTERN_LOSS } from './antenna';
+import { evaluatePairs, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
 
 /** The part of the app state the active link reads and writes. */
 export interface LinkState { inputs: LinkInputs; map: MapScenario }
@@ -35,6 +37,11 @@ export function activePair(map: MapScenario, groundAt: GroundAt, shared: LinkInp
     return map.sensors.find((s) => s.id === best?.txId);
   };
   const selected = map.sensors.find((s) => s.id === map.selectedId);
+  if (pin?.scope === 'pair' && (!selected || selected.id === pin.txId || selected.id === pin.rxId)) {
+    const tx = map.sensors.find(s => s.id === pin.txId && s.role === 'tx');
+    const rx = map.sensors.find(s => s.id === pin.rxId && s.role === 'rx');
+    if (tx && rx) return { tx, rx };
+  }
   if (selected?.role === 'rx') {
     const tx = strongestTx(selected) ?? nearest(selected, map.sensors.filter(s => s.role === 'tx'), map, groundAt);
     return tx ? { tx, rx: selected } : null;
@@ -65,18 +72,52 @@ export function zoneReceiver(map: MapScenario, txId: string, groundAt: GroundAt)
   return any ? { rx: any, reason: 'nearest' } : null;
 }
 
-export function activeInputs(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null): LinkInputs {
-  const pair = activePair(state.map, groundAt, state.inputs, pin);
-  if (!pair) return state.inputs;
-  const { inputs } = pairLinkInputs(state.map, state.inputs, pair.tx, pair.rx, separationM(pair.tx, pair.rx, groundAt, state.map.useTerrainElevation));
-  return { ...inputs, otherLossDb: inputs.otherLossDb + pairPropagation(state.map, pair.tx, pair.rx, inputs.frequencyGhz, groundAt).lossDb };
+function modelGainNote(map: MapScenario, sensor: Sensor): string | undefined {
+  const model = sensor.antenna.modelId === OMNI_MODEL_ID ? undefined : findModel(map, sensor.antenna.modelId);
+  return model ? `Set by antenna model ${model.name}. Edit the model to change its gain.` : undefined;
 }
 
-/** False when terrain is on and either end of the active link has no ground elevation yet. */
+export function activeLinkDetails(state: LinkState & { calculator?: CalculatorSettings }, groundAt: GroundAt, pin: LinkPin | null = null) {
+  const { map, inputs: shared } = state;
+  const pair = activePair(map, groundAt, shared, pin);
+  const manualOtherLossDb = shared.otherLossDb;
+  const sharedFrequencyGhz = shared.frequencyGhz;
+  if (!pair) {
+    const channel = state.calculator?.channel;
+    let rejectionDb = 0;
+    let polarizationDb = 0;
+    if (channel?.enabled) {
+      const operatingMhz = shared.frequencyGhz * 1000;
+      const tx = { fMhz: channel.txCentreMhz === 'default' ? operatingMhz : channel.txCentreMhz, bwMhz: channel.txBandwidthMhz };
+      const rx = {
+        fMhz: channel.rxCentreMhz === 'default' ? operatingMhz : channel.rxCentreMhz, bwMhz: channel.rxBandwidthMhz,
+        acrDb: channel.acrDb, mask: channel.rejectionMask,
+      };
+      // Identical passbands have zero rejection, including when their edges round in floating point.
+      if (tx.fMhz !== rx.fMhz || tx.bwMhz !== rx.bwMhz) rejectionDb = frequencyRejectionDb(tx, rx, channel.rejectionModel);
+      polarizationDb = polarizationMismatchDb(channel.txPolarization, channel.rxPolarization, channel.xpdDb);
+    }
+    const derivedOtherLossDb = rejectionDb + polarizationDb;
+    const inputs = derivedOtherLossDb === 0 ? shared : { ...shared, otherLossDb: manualOtherLossDb + derivedOtherLossDb };
+    return { inputs, elevationKnown: true, sharedFrequencyGhz, manualOtherLossDb, derivedOtherLossDb, pair, propagationLossDb: 0, rejectionDb, polarizationDb, pattern: ZERO_PATTERN_LOSS, txGainNote: undefined, rxGainNote: undefined };
+  }
+  const { tx, rx } = pair;
+  const distanceM = separationM(tx, rx, groundAt, map.useTerrainElevation);
+  const { inputs, rejectionDb, polarizationDb, pattern } = pairLinkInputs(map, shared, tx, rx, distanceM, { elevationsM: pairElevationsM(tx, rx, groundAt, map.useTerrainElevation) });
+  const propagation = pairPropagation(map, tx, rx, inputs.frequencyGhz, groundAt);
+  inputs.otherLossDb += propagation.lossDb;
+  const elevationKnown = [tx, rx].every(s => groundOf(s, groundAt, map.useTerrainElevation) !== null) && Number.isFinite(propagation.lossDb);
+  const derivedOtherLossDb = rejectionDb + polarizationDb + pattern.totalDb + propagation.lossDb;
+  return { inputs, elevationKnown, sharedFrequencyGhz, manualOtherLossDb, derivedOtherLossDb, pair, propagationLossDb: propagation.lossDb, rejectionDb, polarizationDb, pattern, txGainNote: modelGainNote(map, tx), rxGainNote: modelGainNote(map, rx) };
+}
+
+export function activeInputs(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null): LinkInputs {
+  return activeLinkDetails(state, groundAt, pin).inputs;
+}
+
+/** False when endpoint or path-profile elevation is unavailable for the active link. */
 export function activeElevationKnown(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null): boolean {
-  const pair = activePair(state.map, groundAt, state.inputs, pin);
-  if (!pair) return true;
-  return [pair.tx, pair.rx].every((s) => groundOf(s, groundAt, state.map.useTerrainElevation) !== null);
+  return activeLinkDetails(state, groundAt, pin).elevationKnown;
 }
 
 /** Calculator keys that belong to a sensor of the active pair (inverse of pairInputs). */
@@ -103,11 +144,12 @@ export function applyInputEdit<S extends LinkState, K extends keyof LinkInputs>(
 
   if (key === 'distanceM') {
     const local = (s: Sensor) => ({ ...toLocalM(s), aglM: s.aglM });
+    const useTerrain = state.map.useTerrainElevation;
     const solved = solveTxAlongBearing({
       tx: local(pair.tx),
       rx: local(pair.rx),
-      groundAt: (xM, yM) => groundAt(toLatLon({ xM, yM })) ?? 0,
-      flat: !state.map.useTerrainElevation,
+      groundAt: (xM, yM, role) => groundOf({ ...toLatLon({ xM, yM }), mount: pair[role].mount }, groundAt, useTerrain) ?? 0,
+      flat: !useTerrain && !buildingsOf(groundAt),
     }, value as number);
     if (!solved.ok) return solved;
     const at = toLatLon(solved.tx);
@@ -121,8 +163,7 @@ export function applyInputEdit<S extends LinkState, K extends keyof LinkInputs>(
   if (!field) return { ok: true, state: { ...state, inputs: { ...state.inputs, [key]: value } } };
   const [role, sensorKey] = field;
   const owner = pair[role];
-  if (sensorKey === 'gainDbi' && owner.antenna.modelId !== OMNI_MODEL_ID && findModel(state.map, owner.antenna.modelId)) {
-    return { ok: false, reason: `${owner.name}'s gain comes from its antenna model; edit the model instead.` };
-  }
+  const gainNote = sensorKey === 'gainDbi' ? modelGainNote(state.map, owner) : undefined;
+  if (gainNote) return { ok: false, reason: gainNote };
   return { ok: true, state: { ...state, map: replaceSensor(state.map, { ...pair[role], [sensorKey]: value }) } };
 }

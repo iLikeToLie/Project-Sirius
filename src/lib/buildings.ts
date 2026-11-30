@@ -17,15 +17,38 @@ export interface BuildingTile { z: number; x: number; y: number; data: Uint8Clam
 /** A loaded tile, 'empty' for one with no buildings (not generated), or undefined while unknown. */
 export type BuildingLookup = (z: number, x: number, y: number) => BuildingTile | 'empty' | undefined;
 /** Building height above ground in metres at a point; 0 where there is none or it is not loaded yet. */
-export type BuildingAt = ((p: LatLon) => number) & { kindAt?: (p: LatLon) => BuildingKind };
+export type BuildingAt = ((p: LatLon) => number) & { kindAt?: (p: LatLon) => BuildingKind; isKnown?: (p: LatLon) => boolean; isPathKnown?: (a: LatLon, b: LatLon) => boolean; isPathFailed?: (a: LatLon, b: LatLon) => boolean };
 
 /** Ground sampler that also carries the building heights to stand on it, when buildings are on. */
 export type SurfaceGroundAt = GroundAt & { buildingAt?: BuildingAt };
 
 export const decodeBuildingDm = (r: number, g: number) => r * 256 + g;
 
+/** Tiles on a straight lat/lon segment, including portions near tile corners. */
+export function buildingPathTiles(a: LatLon, b: LatLon, z = BUILDING_ZOOM) {
+  const start = tilePixel(a, z), end = tilePixel(b, z);
+  const tiles = [{ x: start.x, y: start.y }, { x: end.x, y: end.y }];
+  if (!tiles.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) return tiles;
+  const n = 2 ** z;
+  const cuts = [0, 1];
+  for (let x = Math.min(start.x, end.x) + 1; x <= Math.max(start.x, end.x); x++) {
+    cuts.push((360 * x / n - 180 - a.lon) / (b.lon - a.lon));
+  }
+  for (let y = Math.min(start.y, end.y) + 1; y <= Math.max(start.y, end.y); y++) {
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+    cuts.push((lat - a.lat) / (b.lat - a.lat));
+  }
+  cuts.sort((x, y) => x - y);
+  for (let i = 1; i < cuts.length; i++) {
+    const t = (cuts[i - 1] + cuts[i]) / 2;
+    const { x, y } = tilePixel({ lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t }, z);
+    tiles.push({ x, y });
+  }
+  return tiles;
+}
+
 /** Nearest pixel, not bilinear: building edges are sharp. */
-export function createBuildingSampler(lookup: BuildingLookup, z: number = BUILDING_ZOOM): BuildingAt & { kindAt: (p: LatLon) => BuildingKind } {
+export function createBuildingSampler(lookup: BuildingLookup, z: number = BUILDING_ZOOM) {
   const read = (p: LatLon): [BuildingTile, number] | null => {
     const { x, y, px, py } = tilePixel(p, z);
     const t = lookup(z, x, y);
@@ -41,7 +64,14 @@ export function createBuildingSampler(lookup: BuildingLookup, z: number = BUILDI
     const k = hit ? hit[0].data[hit[1] + 2] : 0;
     return (k >= 1 && k <= 3 ? k : 0) as BuildingKind;
   };
-  return Object.assign(sample, { kindAt });
+  return Object.assign(sample, {
+    kindAt,
+    isKnown: (p: LatLon) => {
+      const { x, y } = tilePixel(p, z);
+      return lookup(z, x, y) !== undefined;
+    },
+    isPathKnown: (a: LatLon, b: LatLon) => buildingPathTiles(a, b, z).every(({ x, y }) => lookup(z, x, y) !== undefined),
+  });
 }
 
 /** The same ground sampler with building heights attached; `undefined` leaves buildings off. */
@@ -49,6 +79,8 @@ export function withBuildings(groundAt: GroundAt, buildingAt: BuildingAt | undef
   if (!buildingAt) return groundAt;
   const surface: SurfaceGroundAt = (p) => groundAt(p);
   surface.buildingAt = buildingAt;
+  surface.isPending = groundAt.isPending;
+  surface.isFailed = groundAt.isFailed;
   return surface;
 }
 
