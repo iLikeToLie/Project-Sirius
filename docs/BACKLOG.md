@@ -104,10 +104,10 @@ Items recorded from review of the live site (web 1.6.0). Not yet implemented.
   - [x] 10a. Protection margin and Marginal interference status. (built on `claude/epic-franklin-vhndjg`)
   - [x] 10b. Loss breakdown that names the active Tx and Rx. (built on `claude/epic-franklin-vhndjg`)
   - [x] 10c. Copy the link budget. (built on `claude/epic-franklin-vhndjg`)
-  - [ ] 10d. Solve for range, power or gain.
+  - [x] 10d. Solve for range, power or gain.
   - [x] 10e. Noise floor and SNR. (built on `claude/epic-franklin-vhndjg`)
   - [x] 10f. EIRP and power units. (built on `claude/epic-franklin-vhndjg`)
-  - [ ] 10g. Link budget waterfall.
-  - [ ] 10h. Fresnel clearance and path profile.
-  - [ ] 10i. Per-input sensitivity.
+  - [x] 10g. Link budget waterfall.
+  - [x] 10h. Fresnel clearance and path profile.
+  - [x] 10i. Per-input sensitivity.
   - [ ] 10j. Channel and polarization inputs.

@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
-import type { CalculatorSettings, LinkInputs, LinkObjective } from '../../types';
+import { useEffect, useState, type ComponentProps } from 'react';
+import type { CalculatorSettings, LinkObjective } from '../../types';
 import { formatLinkBudget, type calculatorDetails, type powerUnits } from '../../lib/calculatorExtras';
 import { formatNumber, type LinkResult } from '../../lib/rf';
 import { CommitField, StatusBadge } from '../ui';
+import { CalculatorAnalysis } from './CalculatorAnalysis';
 
-type Props = {
-  inputs: LinkInputs;
+type Props = Pick<ComponentProps<typeof CalculatorAnalysis>, 'link' | 'editInput' | 'profileSource'> & {
   result: LinkResult;
   details: ReturnType<typeof calculatorDetails>;
   objective: LinkObjective;
@@ -28,7 +28,8 @@ function PowerReadout({ label, power }: { label: string; power: ReturnType<typeo
   return <Readout label={label} value={Number.isFinite(power.dbm) ? `${reading(power.dbm, 'dBm')} · ${linearReading(power.mw)} mW · ${linearReading(power.w)} W` : 'Unavailable'} />;
 }
 
-export function LinkDetails({ inputs, result, details, objective, settings, linked, sensorNoiseFigure, version, updateSettings, applyThreshold }: Props) {
+export function LinkDetails({ link, editInput, profileSource, result, details, objective, settings, linked, sensorNoiseFigure, version, updateSettings, applyThreshold }: Props) {
+  const { inputs } = link;
   const [inDb, setInDb] = useState(-6);
   const [applyError, setApplyError] = useState('');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
@@ -95,6 +96,7 @@ export function LinkDetails({ inputs, result, details, objective, settings, link
         {settings.eirpLimitEnabled && <><CommitField preservePrecision label="EIRP limit" value={settings.eirpLimitDbm} unit="dBm" onCommit={value => { updateSettings({ eirpLimitDbm: value }); return undefined; }} /><dl className="calculator-readouts"><Readout label="EIRP headroom" value={reading(headroom ?? NaN, 'dB')} /><Readout label="Limit status" value={eirpLimitStatus} /></dl></>}
       </div>
     </details>
+    <CalculatorAnalysis link={link} result={result} details={details} objective={objective} editInput={editInput} profileSource={profileSource} />
     <button type="button" className="ghost" disabled={copyStatus === 'copying'} onClick={copyBudget}>Copy link budget</button>
     <span role="status">{copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Clipboard unavailable. Try again with clipboard access enabled.' : ''}</span>
   </section>;

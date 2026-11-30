@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CALCULATOR, freshDefaultState } from '../data/defaults';
 import { activeLinkDetails } from './activeLink';
 import { newSectorModel } from './antenna';
-import { calculatorDetails, formatLinkBudget, powerUnits } from './calculatorExtras';
+import { budgetSteps, calculatorDetails, calculatorTargetDbm, formatLinkBudget, fresnelClearance, inputSensitivity, limitingClearance, powerUnits, solveCalculatorTarget } from './calculatorExtras';
 import { calculateLink } from './rf';
 
 const flat = () => 0;
@@ -82,7 +82,72 @@ describe('Calculator readouts', () => {
     }
     for (const [label] of details.losses) expect(budget).toContain(`${label}: `);
     expect(budget).toContain(details.pairName);
-    expect(budget).toMatch(/Rx power: .* dBm \(.* mW\)/);
+    expect(budget).toContain(`FSPL: ${result.fsplDb.toFixed(2)} dB`);
+    expect(budget).toContain(`Wavelength: ${result.wavelengthM.toFixed(4)} m`);
+    expect(budget).toContain(`Rx power: ${result.receivedPowerDbm.toFixed(2)} dBm (${result.receivedPowerMw.toFixed(4)} mW)`);
     expect(budget).toContain('App version: test-version');
+  });
+});
+
+describe('Calculator analysis', () => {
+  it('solves each input independently at the required level, a custom margin and the protected limit', () => {
+    const { link: { inputs }, result, details } = detailsFor();
+    const required = calculatorTargetDbm(inputs, 'desired', details.protectedLimitDbm);
+    const custom = calculatorTargetDbm(inputs, 'desired', details.protectedLimitDbm, 8);
+    const protectedLimit = calculatorTargetDbm(inputs, 'avoidance', details.protectedLimitDbm, 8);
+    expect(required).toBe(inputs.sensitivityDbm + inputs.fadeMarginTargetDb);
+    expect(custom).toBe(inputs.sensitivityDbm + 8);
+    expect(protectedLimit).toBe(inputs.interferenceThresholdDbm - details.protectionMarginDb);
+    for (const target of [required, custom, protectedLimit]) {
+      const { distanceM, transmitPowerDbm, gainChangeDb } = solveCalculatorTarget(inputs, result, target);
+      expect(calculateLink({ ...inputs, distanceM }).receivedPowerDbm).toBeCloseTo(target, 10);
+      expect(calculateLink({ ...inputs, transmitPowerDbm }).receivedPowerDbm).toBeCloseTo(target, 10);
+      expect(calculateLink({ ...inputs, rxGainDbi: inputs.rxGainDbi + gainChangeDb }).receivedPowerDbm).toBeCloseTo(target, 10);
+    }
+  });
+
+  it('accumulates manual and map-derived losses through the final waterfall step', () => {
+    const state = freshDefaultState();
+    state.inputs.otherLossDb = 3;
+    const [tx, rx] = state.map.sensors;
+    const model = newSectorModel([], 'Waterfall sector');
+    state.map.antennaModels = [model];
+    tx.antenna = { ...tx.antenna, modelId: model.id, azimuthDeg: 190, aimAtId: null };
+    rx.cableLossDb = 0;
+    const { link, result, details } = detailsFor(state);
+    const steps = budgetSteps(link.inputs, result, details.losses);
+    expect(link.pattern.totalDb).toBeGreaterThan(0);
+    expect(steps.some(step => step.label === 'Tx pattern loss')).toBe(true);
+    expect(steps.some(step => step.label === 'Rx cable and connector loss')).toBe(false);
+    expect(steps.at(-1)?.label).toBe('Rx power');
+    expect(steps.at(-1)?.levelDbm).toBeCloseTo(result.receivedPowerDbm, 10);
+  });
+
+  it('calculates signed clearance and checks the 60% boundary', () => {
+    expect(fresnelClearance(100, 50, -3, 1)).toEqual({ radiusM: 5, clearancePercent: 60, passes: true });
+    expect(fresnelClearance(100, 50, 1, 1)?.clearancePercent).toBe(-20);
+    expect(fresnelClearance(100, 50, 0, 1)?.passes).toBe(false);
+    expect(fresnelClearance(100, 100, 0, 1)).toBeNull();
+  });
+
+  it('reports the limiting obstruction and handles unknown elevation', () => {
+    const [tx, rx] = freshDefaultState().map.sensors;
+    expect(limitingClearance(tx, rx, flat, 2.4)?.fromTxM).toBeGreaterThan(0);
+    expect(limitingClearance(tx, rx, () => null, 2.4)).toBeNull();
+  });
+
+  it('sorts sensitivity by impact, flips the sign by objective and preserves derived losses', () => {
+    const { link: { inputs } } = detailsFor();
+    const base = { ...inputs, txLossDb: 0.5, otherLossDb: 6 };
+    const desired = inputSensitivity(base, 'desired', -80, 0);
+    const avoidance = inputSensitivity(base, 'avoidance', -80, 0);
+    expect(desired[0].label).toBe('Distance');
+    expect(desired[0].highDb).toBeCloseTo(-6.0206);
+    expect(avoidance[0].highDb).toBeCloseTo(6.0206);
+    expect(desired.find(row => row.label === 'Tx cable loss')?.lowDb).toBeCloseTo(0.5);
+    expect(desired.find(row => row.label === 'Frequency')?.lowDb).toBeCloseTo(-20 * Math.log10(0.9));
+    expect(desired.find(row => row.label === 'Tx power')?.highDb).toBeCloseTo(1);
+    expect(avoidance.find(row => row.label === 'Tx power')?.highDb).toBeCloseTo(-1);
+    expect(desired.find(row => row.label === 'Other loss (manual)')?.lowDb).toBe(0);
   });
 });

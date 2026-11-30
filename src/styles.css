@@ -1070,6 +1070,12 @@ tbody tr:hover { background: var(--surface-elevated); }
 .calculator-readouts dt { color: var(--mute); }
 .calculator-readouts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .calculator-verdict, .calculator-limit-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.calculator-solve-gains { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.calculator-waterfall { width: 100%; max-width: 400px; height: auto; }
+.calculator-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.calculator-table :is(th, td) { padding: 6px 4px; border-bottom: 1px solid var(--hairline); text-align: right; font-variant-numeric: tabular-nums; }
+.calculator-table th:first-child { text-align: left; }
+.calculator-detail-content .path-profile { min-width: 0; }
 .calculator-details > [role="status"] { display: block; font-size: .875rem; }
 .calculator-details > [role="status"]:not(:empty) { margin-top: 6px; }
 .link-schematic .threshold-key { flex-wrap: wrap; }
