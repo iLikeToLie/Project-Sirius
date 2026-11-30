@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 export function Tabs<T extends string>({ label, tabs, active, onChange, idPrefix }: {
@@ -9,6 +9,18 @@ export function Tabs<T extends string>({ label, tabs, active, onChange, idPrefix
   idPrefix: string;
 }) {
   const buttons = useRef(new Map<T, HTMLButtonElement>());
+  const stripRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const strip = stripRef.current;
+    const button = buttons.current.get(active);
+    if (!strip || !button || strip.scrollWidth <= strip.clientWidth) return;
+    const stripLeft = strip.getBoundingClientRect().left + strip.clientLeft;
+    const stripRight = stripLeft + strip.clientWidth;
+    const { left, right } = button.getBoundingClientRect();
+    if (left < stripLeft) strip.scrollLeft += Math.floor(left - stripLeft);
+    else if (right > stripRight) strip.scrollLeft += Math.ceil(right - stripRight);
+  }, [active]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let nextIndex: number;
@@ -26,7 +38,7 @@ export function Tabs<T extends string>({ label, tabs, active, onChange, idPrefix
   }
 
   return (
-    <div role="tablist" aria-label={label} className="tab-strip">
+    <div ref={stripRef} role="tablist" aria-label={label} className="tab-strip">
       {tabs.map(({ id, label: tabLabel }, index) => (
         <button
           key={id}

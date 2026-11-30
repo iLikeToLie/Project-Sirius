@@ -80,7 +80,9 @@ export function CalculatorAnalysisPanel({ eirpLimitStatus, applyThreshold, ...pr
   return <section className="panel analysis-panel" aria-labelledby="calculator-analysis-heading">
     <div className="panel-heading"><div>
       <p className="eyebrow">ANALYSIS</p>
-      <h2 id="calculator-analysis-heading">How {formatNumber(result.receivedPowerDbm, 2)} dBm is reached</h2>
+      <h2 id="calculator-analysis-heading">{Number.isFinite(result.receivedPowerDbm)
+        ? `How ${formatNumber(result.receivedPowerDbm, 2)} dBm is reached`
+        : 'Link budget'}</h2>
     </div></div>
     <Tabs label="Calculator analysis" tabs={tabs} active={active} onChange={setActive} idPrefix={idPrefix} />
     <TabPanel idPrefix={idPrefix} id="budget" active={active === 'budget'}>

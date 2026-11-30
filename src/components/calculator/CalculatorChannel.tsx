@@ -22,15 +22,15 @@ export function CalculatorChannel({ link, channel = DEFAULT_CALCULATOR.channel, 
     update({ ...channel, ...change });
     return undefined;
   };
-  const rows = pair && [
+  const rows: (readonly [label: string, value: string, unit?: string, wrap?: boolean])[] | null = pair && [
     ['Tx centre', String(centreMhz(pair.tx, sharedInputs)), 'MHz'],
     ['Tx bandwidth', String(pair.tx.bandwidthMhz), 'MHz'],
     ['Rx centre', String(centreMhz(pair.rx, sharedInputs)), 'MHz'],
     ['Rx bandwidth', String(pair.rx.bandwidthMhz), 'MHz'],
     ['Rejection model', rejectionModel === 'simple' ? 'Simple (ACR)' : 'Stepped mask'],
     ...(rejectionModel === 'simple'
-      ? [['Adjacent-channel rejection (ACR)', String(pair.rx.acrDb), 'dB']]
-      : pair.rx.rejectionMask.map(({ offsetMhz, rejectionDb }, index) => [`Mask step ${index + 1}`, `${offsetMhz} MHz → ${rejectionDb}`, 'dB'])),
+      ? [['Adjacent-channel rejection (ACR)', String(pair.rx.acrDb), 'dB'] as const]
+      : pair.rx.rejectionMask.map(({ offsetMhz, rejectionDb }, index) => [`Mask step ${index + 1}`, `${offsetMhz} MHz → ${rejectionDb} dB`, undefined, true] as const)),
     ['Tx polarization', pair.tx.polarization],
     ['Rx polarization', pair.rx.polarization],
     ['XPD', String(xpdDb), 'dB'],
@@ -41,7 +41,9 @@ export function CalculatorChannel({ link, channel = DEFAULT_CALCULATOR.channel, 
     {rows ? <>
       <p className="muted">Set in the Link workspace</p>
       <div className="form-grid four">
-        {rows.map(([label, value, unit]) => <ReadOnlyField key={label} label={label} value={value} unit={unit} />)}
+        {rows.map(([label, value, unit, wrap]) => wrap
+          ? <div className="field" key={label}><span>{label}</span><div className="field-readout">{value}</div></div>
+          : <ReadOnlyField key={label} label={label} value={value} unit={unit} />)}
       </div>
     </> : <>
       <Toggle label="Apply channel and polarization losses" checked={channel.enabled} onChange={enabled => patch({ enabled })} />

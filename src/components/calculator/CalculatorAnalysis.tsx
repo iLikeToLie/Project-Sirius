@@ -204,11 +204,12 @@ export function BudgetTable({ link, result, details, objective }: Omit<Props, 'e
   return <>
     <b>{details.pairName}</b>
     <p>{objective === 'desired' ? 'Required level' : 'Protected limit'} {reading(targetDbm, 'dBm')}</p>
+    {!available && <p className="muted">The waterfall requires a complete link budget. The table below shows a partial budget.</p>}
     {zeroRows > 0 && <button type="button" className="ghost" aria-controls="calculator-budget-table" onClick={() => setShowZeroRows(current => !current)}>
       {showZeroRows ? 'Hide zero rows' : `Show ${zeroRows} zero rows`}
     </button>}
     <div className="analysis-table-scroll">
-      <table className="budget-table" id="calculator-budget-table" aria-label="Link budget steps">
+      <table className="budget-table" id="calculator-budget-table" aria-label={available ? 'Link budget steps' : 'Partial link budget steps'}>
         <thead><tr><th scope="col">Step</th><td aria-hidden="true" /><th scope="col">Change (dB)</th><th scope="col">Level (dBm)</th></tr></thead>
         <tbody>{steps.map(({ label, changeDb, levelDbm }, index) => {
           const end = percent(levelDbm);

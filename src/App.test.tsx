@@ -109,6 +109,15 @@ describe('Calculator link details', () => {
     expect(html).not.toContain('Apply channel and polarization losses');
   });
 
+  it('renders linked mask steps as text with both units', () => {
+    const state = freshDefaultState();
+    state.map.rejectionModel = 'mask';
+    const html = renderCalculator(state);
+    for (const [index, value] of ['20 MHz → 30 dB', '40 MHz → 45 dB', '60 MHz → 60 dB'].entries()) {
+      expect(html).toMatch(new RegExp(`Mask step ${index + 1}</span><[^>]+>${value}<`));
+    }
+  });
+
   it('opens manual channel settings with operating-frequency defaults and the selected mask editor', () => {
     const state = freshDefaultState();
     state.map.sensors = [];
@@ -202,6 +211,17 @@ describe('Calculator Analysis', () => {
       expect(panel).toBeDefined();
       expect(panel?.includes('hidden=""')).toBe(id !== 'budget');
     }
+  });
+
+  it('explains the partial budget when terrain data is missing', () => {
+    const state = freshDefaultState();
+    state.map.useTerrainElevation = true;
+    state.map.propagationModel = 'terrain';
+    const html = renderCalculator(state, () => null);
+    expect(html).toContain('id="calculator-analysis-heading">Link budget</h2>');
+    expect(html).toContain('The waterfall requires a complete link budget.');
+    expect(html).toContain('aria-label="Partial link budget steps"');
+    expect(html).not.toContain('class="bar-target"');
   });
 
   it('keeps zero-change budget rows in the markup with the hidden attribute', () => {
