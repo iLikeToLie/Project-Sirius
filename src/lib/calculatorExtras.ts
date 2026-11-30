@@ -1,11 +1,12 @@
 import { DEFAULT_CALCULATOR } from '../data/defaults';
 import type { AppState, LinkInputs, LinkObjective, Sensor } from '../types';
-import type { activeLinkDetails } from './activeLink';
+import { activeLinkDetails, applyInputEdit, type LinkState } from './activeLink';
 import { effectiveMarginDb, pairVerdict } from './interference';
-import { noiseFloorDbm } from './isolation';
+import { DEFAULT_RECEIVER_NOISE_FIGURE_DB, noiseFloorDbm } from './isolation';
 import type { GroundAt } from './elevation';
 import { buildProfile, bullingtonLossDb, fresnelRadiusM } from './propagation';
 import { calculateLink, formatNumber, wavelengthM, type LinkResult } from './rf';
+import { groundOf } from './sensors';
 import { thresholdSlantRangeM } from './thresholds';
 
 const FREQUENCY_REJECTION_LABEL = 'Frequency rejection';
@@ -23,8 +24,8 @@ export function calculatorDetails(state: Pick<AppState, 'calculator' | 'map'>, l
   const protectionMarginDb = rx ? effectiveMarginDb(state.map, rx) : settings.protectionMarginDb;
   const thresholdDbm = inputs.interferenceThresholdDbm;
   const protectedLimitDbm = thresholdDbm - protectionMarginDb;
-  const bandwidthMhz = rx?.bandwidthMhz ?? settings.bandwidthMhz;
-  const noiseFigureDb = rx?.noiseFigureDb ?? settings.noiseFigureDb;
+  const bandwidthMhz = rx?.bandwidthMhz ?? (settings.channel?.enabled ? settings.channel.rxBandwidthMhz : settings.bandwidthMhz);
+  const noiseFigureDb = rx ? rx.noiseFigureDb ?? DEFAULT_RECEIVER_NOISE_FIGURE_DB : settings.noiseFigureDb;
   const noise = noiseFloorDbm(bandwidthMhz, noiseFigureDb);
   const eirp = powerUnits(inputs.transmitPowerDbm - inputs.txLossDb + inputs.txGainDbi);
   const losses: [string, number][] = [
@@ -59,8 +60,16 @@ export function calculatorDetails(state: Pick<AppState, 'calculator' | 'map'>, l
   };
 }
 
+export function formatLinearPower(value: number) {
+  if (!Number.isFinite(value)) return 'Unavailable';
+  return value < 0.001 ? value.toExponential(3) : String(Number(value.toPrecision(5)));
+}
+
 export function formatLinkBudget(inputs: LinkInputs, result: LinkResult, details: ReturnType<typeof calculatorDetails>, objective: LinkObjective, version: string): string {
   const value = (number: number, unit: string, digits = 2) => Number.isFinite(number) ? `${formatNumber(number, digits)} ${unit}` : 'Unavailable';
+  const power = ({ dbm, mw, w }: ReturnType<typeof powerUnits>) => Number.isFinite(dbm)
+    ? `${value(dbm, 'dBm')} (${formatLinearPower(mw)} mW, ${formatLinearPower(w)} W)`
+    : 'Unavailable';
   return [
     `Scenario: ${inputs.scenarioName || 'Untitled scenario'}`,
     `Pair: ${details.pairName}`,
@@ -68,13 +77,14 @@ export function formatLinkBudget(inputs: LinkInputs, result: LinkResult, details
     `Frequency: ${value(inputs.frequencyGhz, 'GHz')}`,
     `Wavelength: ${value(result.wavelengthM, 'm', 4)}`,
     `Distance: ${value(inputs.distanceM, 'm')}`,
-    `Tx power: ${value(inputs.transmitPowerDbm, 'dBm')}`,
+    `Tx power: ${power(details.txPower)}`,
+    `Boresight EIRP: ${power(details.eirp)}`,
     `Tx gain: ${value(inputs.txGainDbi, 'dBi')}`,
     `Rx gain: ${value(inputs.rxGainDbi, 'dBi')}`,
     ...details.losses.map(([label, loss]) => `${label}: ${value(loss, 'dB')}`),
     `Total system losses: ${value(result.totalLossDb, 'dB')}`,
     `FSPL: ${value(result.fsplDb, 'dB')}`,
-    `Rx power: ${value(result.receivedPowerDbm, 'dBm')} (${value(result.receivedPowerMw, 'mW', 4)})`,
+    `Rx power: ${power(details.rxPower)}`,
     `Sensitivity: ${value(inputs.sensitivityDbm, 'dBm')}`,
     `Interference threshold: ${value(details.thresholdDbm, 'dBm')}`,
     `Protected limit: ${value(details.protectedLimitDbm, 'dBm')}`,
@@ -95,10 +105,65 @@ export function calculatorTargetDbm(inputs: LinkInputs, objective: LinkObjective
   return objective === 'desired' ? inputs.sensitivityDbm + customMarginDb : protectedLimitDbm;
 }
 
-export function solveCalculatorTarget(inputs: LinkInputs, result: LinkResult, targetDbm: number) {
+type BearingSolve = {
+  state: LinkState;
+  groundAt: GroundAt;
+  objective: LinkObjective;
+  pair: { tx: Sensor; rx: Sensor };
+};
+
+export function bearingScanLimitM(link: ReturnType<typeof activeLinkDetails>, targetDbm: number) {
+  const otherLossDb = link.manualOtherLossDb + link.rejectionDb + link.polarizationDb;
+  const freeSpaceM = thresholdSlantRangeM({ ...link.inputs, otherLossDb }, targetDbm);
+  return Math.min(50_000, Math.max(1, link.inputs.distanceM, 4 * freeSpaceM));
+}
+
+function solveBearingDistance({ state, groundAt, objective, pair }: BearingSolve, targetDbm: number) {
+  if (groundOf(pair.rx, groundAt, state.map.useTerrainElevation) === null) return NaN;
+  const pin = { txId: pair.tx.id, rxId: pair.rx.id, scope: 'pair' } as const;
+  const link = activeLinkDetails(state, groundAt, pin);
+  const limitM = bearingScanLimitM(link, targetDbm);
+  if (!Number.isFinite(limitM)) return NaN;
+
+  const desired = objective === 'desired';
+  const meetsTarget = (distanceM: number) => {
+    const edited = applyInputEdit(state, 'distanceM', distanceM, groundAt, pin);
+    if (!edited.ok) return false;
+    const candidate = activeLinkDetails(edited.state, groundAt, pin);
+    if (!candidate.elevationKnown) return false;
+    const power = calculateLink(candidate.inputs, objective).receivedPowerDbm;
+    return Number.isFinite(power) && (desired ? power >= targetDbm : power <= targetDbm);
+  };
+
+  const minM = 0.001;
+  const steps = 200;
+  let passingM = NaN;
+  let failingM = NaN;
+  // Search inward from the outer limit. For avoidance, keep only the passing
+  // run that extends all the way to that limit.
+  for (let i = steps; i >= 0; i--) {
+    const distanceM = i === steps ? limitM : minM * (limitM / minM) ** (i / steps);
+    if (meetsTarget(distanceM)) {
+      passingM = distanceM;
+      if (desired) break;
+    } else {
+      failingM = distanceM;
+      if (!desired) break;
+    }
+  }
+  if (!Number.isFinite(passingM)) return NaN;
+  for (let i = 0; i < 24 && Math.abs(failingM - passingM) > 0.001; i++) {
+    const middleM = (passingM + failingM) / 2;
+    if (meetsTarget(middleM)) passingM = middleM;
+    else failingM = middleM;
+  }
+  return meetsTarget(passingM) ? passingM : NaN;
+}
+
+export function solveCalculatorTarget(inputs: LinkInputs, result: LinkResult, targetDbm: number, bearing?: BearingSolve) {
   const gainChangeDb = targetDbm - result.receivedPowerDbm;
   return {
-    distanceM: thresholdSlantRangeM(inputs, targetDbm),
+    distanceM: bearing ? solveBearingDistance(bearing, targetDbm) : thresholdSlantRangeM(inputs, targetDbm),
     transmitPowerDbm: inputs.transmitPowerDbm + gainChangeDb,
     gainChangeDb,
   };

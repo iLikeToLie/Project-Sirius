@@ -1,36 +1,35 @@
 import { useEffect, useState, type ComponentProps } from 'react';
 import type { CalculatorSettings, LinkObjective, MapScenario } from '../../types';
-import { formatLinkBudget, type calculatorDetails, type powerUnits } from '../../lib/calculatorExtras';
+import { formatLinearPower, formatLinkBudget, type calculatorDetails, type powerUnits } from '../../lib/calculatorExtras';
 import { formatNumber, type LinkResult } from '../../lib/rf';
 import { CommitField, StatusBadge } from '../ui';
 import { CalculatorChannel } from './CalculatorChannel';
 import { CalculatorAnalysis } from './CalculatorAnalysis';
 
-type Props = Pick<ComponentProps<typeof CalculatorAnalysis>, 'link' | 'editInput' | 'profileSource'> & {
+type Props = Pick<ComponentProps<typeof CalculatorAnalysis>, 'link' | 'editInput' | 'profileSource' | 'solveState'> & {
   result: LinkResult;
   details: ReturnType<typeof calculatorDetails>;
   objective: LinkObjective;
   settings: CalculatorSettings;
   channelModel: MapScenario['rejectionModel'];
   channelXpdDb: number;
-  sensorNoiseFigure: boolean;
+  updateNoiseFigure: (value: number) => void;
   version: string;
   updateSettings: (settings: Partial<CalculatorSettings>) => void;
   applyThreshold: (value: number) => string | undefined;
 };
 
 const reading = (value: number, unit: string) => Number.isFinite(value) ? `${formatNumber(value)} ${unit}` : 'Unavailable';
-const linearReading = (value: number) => Number.isFinite(value) ? String(Number(value.toPrecision(5))) : 'Unavailable';
 
 function Readout({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
 function PowerReadout({ label, power }: { label: string; power: ReturnType<typeof powerUnits> }) {
-  return <Readout label={label} value={Number.isFinite(power.dbm) ? `${reading(power.dbm, 'dBm')} · ${linearReading(power.mw)} mW · ${linearReading(power.w)} W` : 'Unavailable'} />;
+  return <Readout label={label} value={Number.isFinite(power.dbm) ? `${reading(power.dbm, 'dBm')} · ${formatLinearPower(power.mw)} mW · ${formatLinearPower(power.w)} W` : 'Unavailable'} />;
 }
 
-export function LinkDetails({ link, editInput, profileSource, result, details, objective, settings, channelModel, channelXpdDb, sensorNoiseFigure, version, updateSettings, applyThreshold }: Props) {
+export function LinkDetails({ link, editInput, profileSource, result, details, objective, settings, channelModel, channelXpdDb, solveState, updateNoiseFigure, version, updateSettings, applyThreshold }: Props) {
   const { inputs, pair } = link;
   const linked = Boolean(pair);
   const [inDb, setInDb] = useState(-6);
@@ -76,8 +75,10 @@ export function LinkDetails({ link, editInput, profileSource, result, details, o
     <details>
       <summary>Noise floor and SNR</summary>
       <div className="calculator-detail-content">
-        {linked ? <dl className="calculator-readouts"><Readout label="Receiver bandwidth" value={reading(details.bandwidthMhz, 'MHz')} /></dl> : <CommitField preservePrecision label="Rx bandwidth" value={settings.bandwidthMhz} unit="MHz" onCommit={value => { if (value <= 0) return 'Enter a bandwidth greater than zero.'; updateSettings({ bandwidthMhz: value }); }} />}
-        {sensorNoiseFigure ? <dl className="calculator-readouts"><Readout label="Receiver noise figure" value={reading(details.noiseFigureDb, 'dB')} /></dl> : <CommitField preservePrecision label="Rx noise figure" value={settings.noiseFigureDb} unit="dB" onCommit={value => { if (value < 0) return 'Enter a nonnegative noise figure.'; updateSettings({ noiseFigureDb: value }); }} />}
+        {linked ? <dl className="calculator-readouts"><Readout label="Receiver bandwidth" value={reading(details.bandwidthMhz, 'MHz')} /></dl> : settings.channel?.enabled
+          ? <dl className="calculator-readouts"><Readout label="Rx bandwidth (from Channel and polarization)" value={reading(details.bandwidthMhz, 'MHz')} /></dl>
+          : <CommitField preservePrecision label="Rx bandwidth" value={settings.bandwidthMhz} unit="MHz" onCommit={value => { if (value <= 0) return 'Enter a bandwidth greater than zero.'; updateSettings({ bandwidthMhz: value }); }} />}
+        <CommitField preservePrecision label="Rx noise figure" value={details.noiseFigureDb} unit="dB" onCommit={value => { if (value < 0) return 'Enter a nonnegative noise figure.'; updateNoiseFigure(value); }} />
         <dl className="calculator-readouts"><Readout label="Thermal-noise estimate" value={reading(details.noiseFloorDbm, 'dBm')} /><Readout label="Estimated SNR" value={reading(details.snrDb, 'dB')} /></dl>
         <details>
           <summary>Threshold from I/N</summary>
@@ -100,7 +101,7 @@ export function LinkDetails({ link, editInput, profileSource, result, details, o
       </div>
     </details>
     <CalculatorChannel link={link} channel={settings.channel} rejectionModel={channelModel} xpdDb={channelXpdDb} update={channel => updateSettings({ channel })} />
-    <CalculatorAnalysis link={link} result={result} details={details} objective={objective} editInput={editInput} profileSource={profileSource} />
+    <CalculatorAnalysis link={link} result={result} details={details} objective={objective} editInput={editInput} profileSource={profileSource} solveState={solveState} />
     <button type="button" className="ghost" disabled={copyStatus === 'copying'} onClick={copyBudget}>Copy link budget</button>
     <span role="status">{copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Clipboard unavailable. Try again with clipboard access enabled.' : ''}</span>
   </section>;

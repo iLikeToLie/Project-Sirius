@@ -709,9 +709,13 @@ Key changes:
   workspace rejection and polarization functions; a map pair shows its
   workspace values read-only.
 - Scenario schema 10 stores Calculator settings; older files get defaults.
+- PR #19 review fixes: linked separation scans the full budget along the
+  current bearing; sweeps keep manual channel and polarization losses;
+  manual noise uses the enabled Rx channel bandwidth; Calculator and Link
+  workspace share receiver noise figure; copied budgets preserve small powers.
 - 513 unit tests pass across 41 files. Checked in Chromium at 1440 and
   390 px wide.
 Calculation scope and limitations:
-The Version 3 Friis engine is unchanged. Solve-for and sensitivity hold
-other losses fixed (including derived diffraction). Noise and SNR are
+The Version 3 Friis engine is unchanged. Manual separation, power and gain
+solves and sensitivity hold other losses fixed. Noise and SNR are
 thermal-noise estimates. EIRP is boresight and excludes pattern loss.

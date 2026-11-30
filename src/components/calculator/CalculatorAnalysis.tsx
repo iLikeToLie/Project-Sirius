@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { LinkObjective } from '../../types';
-import type { activeLinkDetails } from '../../lib/activeLink';
+import type { activeLinkDetails, LinkState } from '../../lib/activeLink';
 import { flatGround } from '../../lib/buildings';
-import { budgetSteps, calculatorTargetDbm, fresnelClearance, inputSensitivity, limitingClearance, solveCalculatorTarget, type calculatorDetails } from '../../lib/calculatorExtras';
+import { bearingScanLimitM, budgetSteps, calculatorTargetDbm, fresnelClearance, inputSensitivity, limitingClearance, solveCalculatorTarget, type calculatorDetails } from '../../lib/calculatorExtras';
 import { ELEVATION_ZOOM, type GroundAt } from '../../lib/elevation';
-import type { LatLon } from '../../lib/geo';
+import { toLatLon, toLocalM, type LatLon } from '../../lib/geo';
 import { formatNumber, type LinkResult } from '../../lib/rf';
 import { CommitField } from '../ui';
 
@@ -23,47 +23,78 @@ type Props = {
 export type ProfileSource = {
   groundAt: GroundAt;
   useTerrainElevation: boolean;
+  ensureBuildings?: (segments: [LatLon, LatLon][]) => void;
   ensureBox: (southWest: LatLon, northEast: LatLon, zoom: number) => void;
 };
 
 const reading = (value: number, unit: string) => Number.isFinite(value) ? `${formatNumber(value)} ${unit}` : 'Unavailable';
 const signed = (value: number) => `${value > 0 ? '+' : ''}${formatNumber(value)}`;
 
-function SolveTarget({ link, result, details, objective, editInput }: Props) {
-  const { inputs, txGainNote, rxGainNote } = link;
+type SolveProps = Props & { profileSource?: ProfileSource; solveState: LinkState };
+
+function SolveTarget({ link, result, details, objective, editInput, profileSource, solveState, open }: SolveProps & { open: boolean }) {
+  const { inputs, pair, txGainNote, rxGainNote } = link;
   const desired = objective === 'desired';
   const [custom, setCustom] = useState(false);
   const [marginDb, setMarginDb] = useState<number>();
   const [error, setError] = useState('');
   const targetDbm = calculatorTargetDbm(inputs, objective, details.protectedLimitDbm, custom ? marginDb : undefined);
-  const solution = solveCalculatorTarget(inputs, result, targetDbm);
+  const groundAt = profileSource?.groundAt;
+  const solution = useMemo(() => open ? solveCalculatorTarget(inputs, result, targetDbm,
+    pair && groundAt ? { state: solveState, groundAt, objective, pair } : undefined,
+  ) : null, [open, inputs, result, targetDbm, pair, solveState, groundAt, objective]);
+  const limitM = pair ? bearingScanLimitM(link, targetDbm) : NaN;
+  const { ensureBox, ensureBuildings, useTerrainElevation } = profileSource ?? {};
+  useEffect(() => {
+    if (!open || !pair || !Number.isFinite(limitM)) return;
+    const from = toLocalM(pair.rx);
+    const tx = toLocalM(pair.tx);
+    const length = Math.hypot(tx.xM - from.xM, tx.yM - from.yM);
+    const ux = length ? (tx.xM - from.xM) / length : -1;
+    const uy = length ? (tx.yM - from.yM) / length : 0;
+    const point = (distance: number) => toLatLon({ xM: from.xM + ux * distance, yM: from.yM + uy * distance });
+    if (useTerrainElevation && ensureBox) {
+      const steps = Math.ceil(limitM / 5_000);
+      for (let i = 0; i < steps; i++) {
+        const a = point(limitM * i / steps);
+        const b = point(limitM * (i + 1) / steps);
+        const pad = 0.0001; // Include neighboring pixels used by bilinear sampling.
+        ensureBox(
+          { lat: Math.min(a.lat, b.lat) - pad, lon: Math.min(a.lon, b.lon) - pad },
+          { lat: Math.max(a.lat, b.lat) + pad, lon: Math.max(a.lon, b.lon) + pad },
+          ELEVATION_ZOOM,
+        );
+      }
+    }
+    ensureBuildings?.([[pair.rx, point(limitM)]]);
+  }, [open, pair, limitM, ensureBox, ensureBuildings, useTerrainElevation]);
+  if (!solution) return null;
+  const distanceM = pair && !groundAt ? NaN : solution.distanceM;
+  const canApplyDistance = distanceM > 0 && Number.isFinite(distanceM);
   const apply = (key: NumericInput, value: number, label: string, enabled = true) => (
     <button type="button" className="ghost" disabled={!enabled || !Number.isFinite(value)}
       aria-label={`Apply ${label}`} onClick={() => setError(editInput(key, value) ?? '')}>Apply</button>
   );
 
-  return <details>
-    <summary>Solve for a target</summary>
-    <div className="calculator-detail-content">
-      {desired && <label>Target <select value={custom ? 'custom' : 'required'} onChange={event => { setCustom(event.target.value === 'custom'); setError(''); }}>
-        <option value="required">Required level</option><option value="custom">Custom margin</option>
-      </select></label>}
-      {desired && custom && <CommitField preservePrecision label="Margin above sensitivity" unit="dB" value={marginDb ?? inputs.fadeMarginTargetDb} onCommit={value => { setMarginDb(value); setError(''); return undefined; }} />}
-      <p>{desired ? 'Target receive level' : 'Protected limit'} {reading(targetDbm, 'dBm')}</p>
-      <p className="muted">Free-space, other losses held fixed.{details.propagationModel === 'Terrain diffraction' && ' This includes derived diffraction loss. The link recalculates it after a distance edit.'}</p>
-      {!link.elevationKnown && <p className="muted">Elevation is unavailable for this link.</p>}
-      <dl className="calculator-readouts">
-        <div><dt>{desired ? 'Maximum slant range' : 'Minimum separation'}</dt><dd>{solution.distanceM > 0 ? reading(solution.distanceM, 'm') : 'Unavailable'} {apply('distanceM', solution.distanceM, 'solved distance', solution.distanceM > 0 && link.elevationKnown)}</dd></div>
-        <div><dt>{desired ? 'Minimum Tx power' : 'Maximum Tx power'}</dt><dd>{reading(solution.transmitPowerDbm, 'dBm')} {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power')}</dd></div>
-        <div><dt>Change in combined Tx + Rx gain</dt><dd>{Number.isFinite(solution.gainChangeDb) ? `${signed(solution.gainChangeDb)} dB` : 'Unavailable'}</dd></div>
-      </dl>
-      <div className="calculator-solve-gains">
-        {txGainNote ? <p>Tx gain. {txGainNote}</p> : <div>Tx gain {apply('txGainDbi', inputs.txGainDbi + solution.gainChangeDb, 'gain change to Tx')}</div>}
-        {rxGainNote ? <p>Rx gain. {rxGainNote}</p> : <div>Rx gain {apply('rxGainDbi', inputs.rxGainDbi + solution.gainChangeDb, 'gain change to Rx')}</div>}
-      </div>
-      {error && <p className="field-error" role="alert">{error}</p>}
+  return <div className="calculator-detail-content">
+    {desired && <label>Target <select value={custom ? 'custom' : 'required'} onChange={event => { setCustom(event.target.value === 'custom'); setError(''); }}>
+      <option value="required">Required level</option><option value="custom">Custom margin</option>
+    </select></label>}
+    {desired && custom && <CommitField preservePrecision label="Margin above sensitivity" unit="dB" value={marginDb ?? inputs.fadeMarginTargetDb} onCommit={value => { setMarginDb(value); setError(''); return undefined; }} />}
+    <p>{desired ? 'Target receive level' : 'Protected limit'} {reading(targetDbm, 'dBm')}</p>
+    <p className="muted">{pair ? `Recalculates the link budget at sampled distances along this bearing, up to ${reading(limitM, 'm')}. ${desired ? 'Shows the farthest passing sample after refinement.' : 'Shows the start of the passing samples that extend to the scan limit.'}` : 'Manual separation uses free-space path loss with other losses held fixed.'}</p>
+    {!link.elevationKnown && <p className="muted">Elevation is unavailable for this link.</p>}
+    <dl className="calculator-readouts">
+      <div><dt>{desired ? 'Maximum slant range' : 'Minimum separation'}{pair && ' along this bearing'}</dt><dd>{canApplyDistance ? reading(distanceM, 'm') : pair ? 'No separation along this bearing meets the target' : 'Unavailable'} {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}</dd></div>
+      <div><dt>{desired ? 'Minimum Tx power' : 'Maximum Tx power'} (fixed path losses)</dt><dd>{reading(solution.transmitPowerDbm, 'dBm')} {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power')}</dd></div>
+      <div><dt>Change in combined Tx + Rx gain (fixed path losses)</dt><dd>{Number.isFinite(solution.gainChangeDb) ? `${signed(solution.gainChangeDb)} dB` : 'Unavailable'}</dd></div>
+    </dl>
+    <div className="calculator-solve-gains">
+      {txGainNote ? <p>Tx gain. {txGainNote}</p> : <div>Tx gain {apply('txGainDbi', inputs.txGainDbi + solution.gainChangeDb, 'gain change to Tx')}</div>}
+      {rxGainNote ? <p>Rx gain. {rxGainNote}</p> : <div>Rx gain {apply('rxGainDbi', inputs.rxGainDbi + solution.gainChangeDb, 'gain change to Rx')}</div>}
     </div>
-  </details>;
+    {error && <p className="field-error" role="alert">{error}</p>}
+  </div>;
 }
 
 function BudgetWaterfall({ link, result, details, objective }: Props) {
@@ -171,9 +202,13 @@ function SensitivityTable({ link, result, objective, details }: Props) {
   </details>;
 }
 
-export function CalculatorAnalysis({ profileSource, ...props }: Props & { profileSource?: ProfileSource }) {
+export function CalculatorAnalysis({ profileSource, solveState, ...props }: SolveProps) {
+  const [solveOpen, setSolveOpen] = useState(false);
   return <>
-    <SolveTarget {...props} />
+    <details onToggle={event => setSolveOpen(event.currentTarget.open)}>
+      <summary>Solve for a target</summary>
+      <SolveTarget {...props} profileSource={profileSource} solveState={solveState} open={solveOpen} />
+    </details>
     <BudgetWaterfall {...props} />
     <FresnelSection link={props.link} result={props.result} profileSource={profileSource} />
     <SensitivityTable {...props} />

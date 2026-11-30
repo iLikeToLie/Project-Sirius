@@ -1,19 +1,30 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import { CalculatorView } from './App';
+import { describe, expect, it, vi } from 'vitest';
+import App, { CalculatorView } from './App';
 import { freshDefaultState } from './data/defaults';
 import { activeLinkDetails, applyInputEdit } from './lib/activeLink';
 import { newSectorModel } from './lib/antenna';
 import type { GroundAt } from './lib/elevation';
-import { calculateLink } from './lib/rf';
+import { calculateLink, formatNumber } from './lib/rf';
+import { assessAll } from './lib/interference';
+import { SelectedSensorCard } from './components/map/SelectedSensorCard';
 import { evaluatePairs } from './lib/sensors';
 import type { AppState } from './types';
+
+const { sweepView } = vi.hoisted(() => ({ sweepView: { current: 'calculator' } }));
+vi.mock('react', async importOriginal => {
+  const react = await importOriginal<typeof import('react')>();
+  return {
+    ...react,
+    useState: (initial: unknown) => react.useState(initial === 'calculator' ? sweepView.current : initial),
+  };
+});
 
 const flat: GroundAt = () => 0;
 const noop = () => undefined;
 const renderCalculator = (state: AppState, groundAt = flat) => {
   const link = activeLinkDetails(state, groundAt);
-  return renderToStaticMarkup(<CalculatorView state={{ ...state, inputs: link.inputs }} link={link} result={calculateLink(link.inputs, state.linkObjective)} setState={noop} setInput={noop} editInput={noop} />);
+  return renderToStaticMarkup(<CalculatorView state={state} link={link} result={calculateLink(link.inputs, state.linkObjective)} setState={noop} setInput={noop} editInput={noop} />);
 };
 
 describe('Calculator fields', () => {
@@ -75,7 +86,7 @@ describe('Calculator link details', () => {
     expect(html).toContain('<b>Named transmitter → Named receiver</b>');
     expect(html).toContain('Diffraction (propagation)');
     expect(html).toContain('Receiver bandwidth</dt><dd>12.00 MHz');
-    expect(html).toContain('Receiver noise figure</dt><dd>5.00 dB');
+    expect(html).toMatch(/Rx noise figure<\/span><div[^>]*><input[^>]*value="5"/);
     expect(html).toContain('Boresight EIRP');
     expect(html).toContain('Copy link budget');
   });
@@ -121,4 +132,45 @@ describe('Calculator link details', () => {
     expect(html).toContain('Check EIRP limit');
     expect(html).not.toContain('Diffraction (propagation)');
   });
+});
+
+it('uses the enabled manual Rx channel bandwidth in the noise estimate', () => {
+  const state = freshDefaultState();
+  state.map.sensors = [];
+  Object.assign(state.calculator!.channel!, { enabled: true, rxBandwidthMhz: 1 });
+  const html = renderCalculator(state);
+  expect(html).toContain('Thermal-noise estimate</dt><dd>-108.00 dBm');
+  expect(html).toContain('from Channel and polarization');
+});
+
+it('uses the persisted receiver NF in both threshold previews', () => {
+  const state = freshDefaultState();
+  const rx = state.map.sensors.find(sensor => sensor.role === 'rx')!;
+  rx.noiseFigureDb = 12;
+  rx.bandwidthMhz = 20;
+  const pairs = evaluatePairs(state.map, state.inputs, flat);
+  const workspace = renderToStaticMarkup(<SelectedSensorCard defaultFrequencyGhz={state.inputs.frequencyGhz} sensor={rx} map={state.map} pairs={pairs} assessments={assessAll(state.map, pairs)} groundAt={flat} zoneInfo={null} onChange={noop} onRoleChange={noop} onZonesFor={noop} />);
+  expect(renderCalculator(state)).toContain('Threshold preview</dt><dd>-94.99 dBm');
+  expect(workspace).toContain('Derived threshold (N + I/N)</dt><dd>-95.0 dBm');
+});
+
+it.each(['distance', 'gain'])('keeps manual channel rejection and XPD in the %s sweep', view => {
+  const state = freshDefaultState();
+  state.map.sensors = [];
+  Object.assign(state.calculator!.channel!, {
+    enabled: true, txCentreMhz: 5800, rxCentreMhz: 5900, acrDb: 30, rxPolarization: 'H',
+  });
+  state.distanceSweep.minDistanceM = state.inputs.distanceM;
+  state.gainSweep.minGainDbi = state.inputs.txGainDbi;
+  state.gainSweep.distancesM[0] = state.inputs.distanceM;
+  state.gainSweep.gainToSweep = 'tx';
+  const expected = calculateLink(activeLinkDetails(state, flat).inputs).receivedPowerDbm;
+  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(state) });
+  sweepView.current = view;
+  try {
+    expect(renderToStaticMarkup(<App />)).toContain(`<td>${formatNumber(expected)}</td>`);
+  } finally {
+    sweepView.current = 'calculator';
+    vi.unstubAllGlobals();
+  }
 });

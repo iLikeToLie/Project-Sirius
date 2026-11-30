@@ -9,7 +9,7 @@ import type { GroundAt } from '../../lib/elevation';
 import type { MapScenario, Sensor, SensorRole } from '../../types';
 import { CommitField, StatusBadge } from '../ui';
 import { SensorChannel } from './SensorChannel';
-import { noiseFloorDbm } from '../../lib/isolation';
+import { DEFAULT_RECEIVER_NOISE_FIGURE_DB, noiseFloorDbm } from '../../lib/isolation';
 
 /** OneMap coverage (Global Constraints bounds). */
 export const SG_BOUNDS = { minLon: 103.596, minLat: 1.1443, maxLon: 104.4309, maxLat: 1.4835 };
@@ -31,7 +31,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
 }) {
   const [tab, setTab] = useState('Sensor');
   const [collapsed, setCollapsed] = useState(false);
-  const [noiseFigureDb, setNoiseFigureDb] = useState(6);
+  const noiseFigureDb = sensor.noiseFigureDb ?? DEFAULT_RECEIVER_NOISE_FIGURE_DB;
   const [interferenceToNoiseDb, setInterferenceToNoiseDb] = useState(-6);
   const noiseDbm = noiseFloorDbm(sensor.bandwidthMhz, noiseFigureDb);
   const derivedThresholdDbm = noiseDbm + interferenceToNoiseDb;
@@ -127,7 +127,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
         <summary>Derive from noise floor</summary>
         <p className="field-note">Using this receiver’s {formatNumber(sensor.bandwidthMhz)} MHz bandwidth and −174 dBm/Hz thermal noise. The threshold is N + I/N; applying it keeps the receiver’s protection margin.</p>
         <div className="form-grid two">
-          <CommitField label="Noise figure" unit="dB" value={noiseFigureDb} onCommit={v => { if (v < 0) return 'Noise figure cannot be negative.'; setNoiseFigureDb(v); return undefined; }} />
+          <CommitField label="Noise figure" unit="dB" value={noiseFigureDb} onCommit={v => { if (v < 0) return 'Noise figure cannot be negative.'; return onChange({ noiseFigureDb: v }); }} />
           <CommitField label="I/N" unit="dB" value={interferenceToNoiseDb} help="Allowed interference relative to noise" onCommit={v => { setInterferenceToNoiseDb(v); return undefined; }} />
         </div>
         <dl className="readouts">

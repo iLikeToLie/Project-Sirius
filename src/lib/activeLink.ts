@@ -36,6 +36,11 @@ export function activePair(map: MapScenario, groundAt: GroundAt, shared: LinkInp
     return map.sensors.find((s) => s.id === best?.txId);
   };
   const selected = map.sensors.find((s) => s.id === map.selectedId);
+  if (pin?.scope === 'pair' && (!selected || selected.id === pin.txId || selected.id === pin.rxId)) {
+    const tx = map.sensors.find(s => s.id === pin.txId && s.role === 'tx');
+    const rx = map.sensors.find(s => s.id === pin.rxId && s.role === 'rx');
+    if (tx && rx) return { tx, rx };
+  }
   if (selected?.role === 'rx') {
     const tx = strongestTx(selected) ?? nearest(selected, map.sensors.filter(s => s.role === 'tx'), map, groundAt);
     return tx ? { tx, rx: selected } : null;

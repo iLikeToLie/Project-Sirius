@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CALCULATOR, freshDefaultState } from '../data/defaults';
-import { activeLinkDetails } from './activeLink';
+import { activeLinkDetails, applyInputEdit } from './activeLink';
 import { newSectorModel } from './antenna';
 import { budgetSteps, calculatorDetails, calculatorTargetDbm, formatLinkBudget, fresnelClearance, inputSensitivity, limitingClearance, powerUnits, solveCalculatorTarget } from './calculatorExtras';
+import { toLocalM } from './geo';
 import { calculateLink } from './rf';
 
 const flat = () => 0;
@@ -108,12 +109,12 @@ describe('Calculator readouts', () => {
     expect(detailsFor(state, () => null).details.secondaryVerdict).toBe('Invalid input');
   });
 
-  it('uses linked bandwidth and optional sensor NF, with Calculator settings as fallback', () => {
+  it('uses linked bandwidth and optional sensor NF, with the workspace default as fallback', () => {
     const state = freshDefaultState();
     const rx = state.map.sensors.find(s => s.role === 'rx')!;
     rx.bandwidthMhz = 10;
     state.calculator = { ...DEFAULT_CALCULATOR, bandwidthMhz: 1, noiseFigureDb: 4 };
-    expect(detailsFor(state).details.noiseFloorDbm).toBe(-100);
+    expect(detailsFor(state).details.noiseFloorDbm).toBe(-98);
     rx.noiseFigureDb = 8;
     expect(detailsFor(state).details.noiseFloorDbm).toBe(-96);
     state.map.sensors = [];
@@ -145,7 +146,7 @@ describe('Calculator readouts', () => {
     expect(budget).toContain(details.pairName);
     expect(budget).toContain(`FSPL: ${result.fsplDb.toFixed(2)} dB`);
     expect(budget).toContain(`Wavelength: ${result.wavelengthM.toFixed(4)} m`);
-    expect(budget).toContain(`Rx power: ${result.receivedPowerDbm.toFixed(2)} dBm (${result.receivedPowerMw.toFixed(4)} mW)`);
+    expect(budget).toContain(`Rx power: ${result.receivedPowerDbm.toFixed(2)} dBm (${result.receivedPowerMw.toExponential(3)} mW,`);
     expect(budget).toContain('App version: test-version');
   });
 });
@@ -211,4 +212,56 @@ describe('Calculator analysis', () => {
     expect(avoidance.find(row => row.label === 'Tx power')?.highDb).toBeCloseTo(-1);
     expect(desired.find(row => row.label === 'Other loss (manual)')?.lowDb).toBe(0);
   });
+});
+
+it('copies small Tx, EIRP and Rx powers in scientific notation', () => {
+  const state = freshDefaultState();
+  state.map.sensors = [];
+  state.inputs.transmitPowerDbm = -60;
+  const { link, result, details } = detailsFor(state);
+  const copy = formatLinkBudget(link.inputs, result, details, state.linkObjective, 'test');
+  for (const [label, power] of [['Tx power', details.txPower], ['Boresight EIRP', details.eirp], ['Rx power', details.rxPower]] as const) {
+    expect(copy).toContain(`${label}: ${power.dbm.toFixed(2)} dBm (${power.mw.toExponential(3)} mW`);
+  }
+});
+
+it('verifies an avoidance separation after moving Tx across an obstruction', () => {
+  const state = freshDefaultState();
+  state.linkObjective = 'avoidance';
+  state.map.useTerrainElevation = true;
+  state.map.propagationModel = 'terrain';
+  const [tx, rx] = state.map.sensors;
+  const origin = toLocalM(rx);
+  const groundAt: Parameters<typeof activeLinkDetails>[1] = point => {
+    const at = toLocalM(point);
+    const distance = Math.hypot(at.xM - origin.xM, at.yM - origin.yM);
+    return distance > 180 && distance < 240 ? 100 : 0;
+  };
+  const { link, result } = detailsFor(state, groundAt);
+  expect(link.propagationLossDb).toBeGreaterThan(30);
+  const solution = solveCalculatorTarget(link.inputs, result, -68, { state, groundAt, objective: 'avoidance', pair: { tx, rx } });
+  expect(solution.distanceM).toBeGreaterThan(180);
+  const edited = applyInputEdit(state, 'distanceM', solution.distanceM, groundAt);
+  if (!edited.ok) throw new Error(edited.reason);
+  expect(detailsFor(edited.state, groundAt).result.receivedPowerDbm).toBeLessThanOrEqual(-68);
+});
+
+it('refines the farthest passing desired distance and rejects unknown candidates', () => {
+  const state = freshDefaultState();
+  state.map.useTerrainElevation = true;
+  state.map.propagationModel = 'free-space';
+  const { link, result } = detailsFor(state);
+  const pair = link.pair!;
+  const target = -68;
+  const solve = (groundAt: Parameters<typeof activeLinkDetails>[1]) =>
+    solveCalculatorTarget(link.inputs, result, target, { state, groundAt, objective: 'desired', pair }).distanceM;
+  const distanceM = solve(flat);
+  const powerAt = (distance: number) => {
+    const edited = applyInputEdit(state, 'distanceM', distance, flat);
+    if (!edited.ok) throw new Error(edited.reason);
+    return detailsFor(edited.state).result.receivedPowerDbm;
+  };
+  expect(powerAt(distanceM)).toBeGreaterThanOrEqual(target);
+  expect(powerAt(distanceM + 0.002)).toBeLessThan(target);
+  expect(solve(() => null)).toBeNaN();
 });

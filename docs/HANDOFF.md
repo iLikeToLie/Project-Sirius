@@ -17,6 +17,8 @@ On `claude/epic-franklin-vhndjg`, Calculator pattern loss now uses the active pa
 
 Backlog item 10 is implemented on the branch. Batch A adds protection margin and the Marginal interference verdict, a named loss breakdown, copyable budget text, thermal noise and SNR, and EIRP and power readouts. Batch B adds solve-for range, Tx power and gain, a budget waterfall, Fresnel clearance and path profiles, and per-input headroom sensitivity. Batch C adds optional manual channel rejection and polarization loss, with read-only settings for active map pairs. Scenario settings use schema 10 with defaults for older files. Checked in Chromium at 1440 px and 390 px (30 Nov): no page-level horizontal scroll and no console errors; the Link details panel spans the full Calculator width in two columns on wide screens. Not yet checked: clipboard copy in a real browser, light theme.
 
+PR #19 review fixes make linked separation recalculate the full budget along the current bearing, retain manual channel and polarization losses in both sweeps, use the enabled Rx channel bandwidth for manual noise estimates, share each linked receiver's stored noise figure with the workspace, and preserve small powers in copied budgets. Scenario schema remains 10.
+
 ### Release history (newest first)
 
 | Version | PR | What it added |
