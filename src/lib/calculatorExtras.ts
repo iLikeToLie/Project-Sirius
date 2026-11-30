@@ -1,12 +1,12 @@
 import { DEFAULT_CALCULATOR } from '../data/defaults';
 import type { AppState, LinkInputs, LinkObjective, Sensor } from '../types';
+import { buildingsOf, withBuildings } from './buildings';
 import { activeLinkDetails, applyInputEdit, type LinkState } from './activeLink';
 import { effectiveMarginDb, pairVerdict } from './interference';
 import { DEFAULT_RECEIVER_NOISE_FIGURE_DB, noiseFloorDbm } from './isolation';
 import type { GroundAt } from './elevation';
 import { buildProfile, bullingtonLossDb, fresnelRadiusM } from './propagation';
 import { calculateLink, formatNumber, wavelengthM, type LinkResult } from './rf';
-import { groundOf } from './sensors';
 import { thresholdSlantRangeM } from './thresholds';
 
 const FREQUENCY_REJECTION_LABEL = 'Frequency rejection';
@@ -118,52 +118,132 @@ export function bearingScanLimitM(link: ReturnType<typeof activeLinkDetails>, ta
   return Math.min(50_000, Math.max(1, link.inputs.distanceM, 4 * freeSpaceM));
 }
 
-function solveBearingDistance({ state, groundAt, objective, pair }: BearingSolve, targetDbm: number) {
-  if (groundOf(pair.rx, groundAt, state.map.useTerrainElevation) === null) return NaN;
-  const pin = { txId: pair.tx.id, rxId: pair.rx.id, scope: 'pair' } as const;
-  const link = activeLinkDetails(state, groundAt, pin);
-  const limitM = bearingScanLimitM(link, targetDbm);
-  if (!Number.isFinite(limitM)) return NaN;
+type CandidateStatus = 'passing' | 'failing' | 'unreachable' | 'terrain unavailable' | 'terrain pending' | 'buildings pending';
 
-  const desired = objective === 'desired';
-  const meetsTarget = (distanceM: number) => {
-    const edited = applyInputEdit(state, 'distanceM', distanceM, groundAt, pin);
-    if (!edited.ok) return false;
-    const candidate = activeLinkDetails(edited.state, groundAt, pin);
-    if (!candidate.elevationKnown) return false;
-    const power = calculateLink(candidate.inputs, objective).receivedPowerDbm;
-    return Number.isFinite(power) && (desired ? power >= targetDbm : power <= targetDbm);
+export function verifyBearingDistance({ state, groundAt, objective, pair }: BearingSolve, targetDbm: number, distanceM: number): CandidateStatus {
+  const pin = { txId: pair.tx.id, rxId: pair.rx.id, scope: 'pair' } as const;
+  const edited = applyInputEdit(state, 'distanceM', distanceM, groundAt, pin);
+  if (!edited.ok) return 'unreachable';
+
+  const tx = edited.state.map.sensors.find(sensor => sensor.id === pair.tx.id)!;
+  const buildingAt = buildingsOf(groundAt);
+  if (buildingAt?.isPathKnown?.(tx, pair.rx) === false) return 'buildings pending';
+
+  let terrainPending = false;
+  let buildingsPending = false;
+  const pointKnown = buildingAt?.isPathKnown ? undefined : buildingAt?.isKnown;
+  const checkedGround = withBuildings(p => {
+    const ground = groundAt(p);
+    if (ground === null && groundAt.isPending?.(p)) terrainPending = true;
+    return ground;
+  }, buildingAt && pointKnown ? p => {
+    if (!pointKnown(p)) buildingsPending = true;
+    return buildingAt(p);
+  } : buildingAt);
+  const candidate = activeLinkDetails(edited.state, checkedGround, pin);
+  // With free-space loss, the budget itself only samples the endpoints.
+  const pathKnown = !state.map.useTerrainElevation || state.map.propagationModel === 'terrain'
+    || buildProfile(tx, pair.rx, checkedGround) !== null;
+  if (buildingsPending) return 'buildings pending';
+  if (terrainPending) return 'terrain pending';
+  if (!candidate.elevationKnown || !pathKnown) return 'terrain unavailable';
+  const power = calculateLink(candidate.inputs, objective).receivedPowerDbm;
+  return Number.isFinite(power) && (objective === 'desired' ? power >= targetDbm : power <= targetDbm) ? 'passing' : 'failing';
+}
+
+const isVerified = (status: CandidateStatus) => status === 'passing' || status === 'failing';
+
+function solveBearingDistance(bearing: BearingSolve, targetDbm: number) {
+  const { state, groundAt, objective, pair } = bearing;
+  const pin = { txId: pair.tx.id, rxId: pair.rx.id, scope: 'pair' } as const;
+  const limitM = bearingScanLimitM(activeLinkDetails(state, groundAt, pin), targetDbm);
+  let verifiedToM = NaN;
+  let passingM = NaN;
+  let boundaryM = NaN;
+  let coverageEndM = NaN;
+  let hasPassing = false;
+  let waitingFor: 'buildings pending' | 'terrain pending' | undefined;
+  let terrainUnavailable = false;
+  let coverageLimited = false;
+  const verify = (distanceM: number) => {
+    const status = verifyBearingDistance(bearing, targetDbm, distanceM);
+    if (status === 'buildings pending' || (status === 'terrain pending' && !waitingFor)) waitingFor = status;
+    if (status === 'terrain unavailable') terrainUnavailable = true;
+    return status;
   };
 
   const minM = 0.001;
   const steps = 200;
-  let passingM = NaN;
-  let failingM = NaN;
-  // Search inward from the outer limit. For avoidance, keep only the passing
-  // run that extends all the way to that limit.
-  for (let i = steps; i >= 0; i--) {
-    const distanceM = i === steps ? limitM : minM * (limitM / minM) ** (i / steps);
-    if (meetsTarget(distanceM)) {
-      passingM = distanceM;
-      if (desired) break;
-    } else {
-      failingM = distanceM;
-      if (!desired) break;
+  const desired = objective === 'desired';
+  let outerRun = true;
+  if (Number.isFinite(limitM)) {
+    for (let i = steps; i >= 0; i--) {
+      let distanceM = i === steps ? limitM : minM * (limitM / minM) ** (i / steps);
+      const sampledM = distanceM;
+      const sampledStatus = verify(distanceM);
+      let status = sampledStatus;
+      if (waitingFor) break;
+      if (!Number.isFinite(verifiedToM)) {
+        if (!isVerified(status)) {
+          if (status === 'terrain unavailable') coverageEndM = distanceM;
+          continue;
+        }
+        coverageLimited = Number.isFinite(coverageEndM);
+        // Refine the edge of coverage before deciding whether the outermost candidate passes.
+        for (let k = 0; k < 24 && coverageEndM - distanceM > 0.001; k++) {
+          const middleM = (distanceM + coverageEndM) / 2;
+          const middle = verify(middleM);
+          if (waitingFor) break;
+          if (isVerified(middle)) {
+            distanceM = middleM;
+            status = middle;
+          } else coverageEndM = middleM;
+        }
+        verifiedToM = distanceM;
+        if (waitingFor) break;
+        if (distanceM !== sampledM) {
+          if (status === 'passing') {
+            hasPassing = true;
+            passingM = distanceM;
+            if (desired) break;
+          } else if (!desired) {
+            outerRun = false;
+          }
+          boundaryM = distanceM;
+          distanceM = sampledM;
+          status = sampledStatus;
+        }
+      }
+
+      if (status === 'passing') {
+        hasPassing = true;
+        if (desired || outerRun) passingM = distanceM;
+        if (desired) break;
+        if (!outerRun) break;
+      } else {
+        if (desired || outerRun) boundaryM = distanceM;
+        if (!desired) {
+          outerRun = false;
+          if (Number.isFinite(passingM)) break;
+        }
+      }
     }
   }
-  if (!Number.isFinite(passingM)) return NaN;
-  for (let i = 0; i < 24 && Math.abs(failingM - passingM) > 0.001; i++) {
-    const middleM = (passingM + failingM) / 2;
-    if (meetsTarget(middleM)) passingM = middleM;
-    else failingM = middleM;
+  for (let i = 0; !waitingFor && i < 24 && Math.abs(boundaryM - passingM) > 0.001; i++) {
+    const middleM = (passingM + boundaryM) / 2;
+    if (verify(middleM) === 'passing') passingM = middleM;
+    else boundaryM = middleM;
   }
-  return meetsTarget(passingM) ? passingM : NaN;
+  const verified = !waitingFor && Number.isFinite(passingM) && verify(passingM) === 'passing';
+  return { distanceM: verified ? passingM : NaN, verifiedToM, coverageLimited, terrainUnavailable, waitingFor, hasPassing };
 }
 
 export function solveCalculatorTarget(inputs: LinkInputs, result: LinkResult, targetDbm: number, bearing?: BearingSolve) {
   const gainChangeDb = targetDbm - result.receivedPowerDbm;
+  const bearingSolution = bearing && solveBearingDistance(bearing, targetDbm);
   return {
-    distanceM: bearing ? solveBearingDistance(bearing, targetDbm) : thresholdSlantRangeM(inputs, targetDbm),
+    distanceM: bearingSolution ? bearingSolution.distanceM : thresholdSlantRangeM(inputs, targetDbm),
+    bearingSolution,
     transmitPowerDbm: inputs.transmitPowerDbm + gainChangeDb,
     gainChangeDb,
   };

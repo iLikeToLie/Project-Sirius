@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CALCULATOR, freshDefaultState } from '../data/defaults';
 import { activeLinkDetails, applyInputEdit } from './activeLink';
+import { withBuildings } from './buildings';
 import { newSectorModel } from './antenna';
-import { budgetSteps, calculatorDetails, calculatorTargetDbm, formatLinkBudget, fresnelClearance, inputSensitivity, limitingClearance, powerUnits, solveCalculatorTarget } from './calculatorExtras';
-import { toLocalM } from './geo';
+import { budgetSteps, calculatorDetails, calculatorTargetDbm, formatLinkBudget, fresnelClearance, inputSensitivity, limitingClearance, powerUnits, solveCalculatorTarget, verifyBearingDistance } from './calculatorExtras';
+import { toLocalM, type LatLon } from './geo';
 import { calculateLink } from './rf';
 
 const flat = () => 0;
@@ -264,4 +265,62 @@ it('refines the farthest passing desired distance and rejects unknown candidates
   expect(powerAt(distanceM)).toBeGreaterThanOrEqual(target);
   expect(powerAt(distanceM + 0.002)).toBeLessThan(target);
   expect(solve(() => null)).toBeNaN();
+});
+
+it('withholds a desired range until building data for its path is known', () => {
+  const state = freshDefaultState();
+  state.map.propagationModel = 'terrain';
+  state.map.buildings = true;
+  state.map.useTerrainElevation = false;
+  const { link, result } = detailsFor(state);
+  const pair = link.pair!;
+  const origin = toLocalM(pair.rx);
+  const inDelayedTile = (p: LatLon) => {
+    const point = toLocalM(p);
+    const range = Math.hypot(point.xM - origin.xM, point.yM - origin.yM);
+    return range > 250 && range < 400;
+  };
+  let ready = false;
+  const buildingAt = Object.assign((p: LatLon) => ready && inDelayedTile(p) ? 100 : 0, {
+    isKnown: (p: LatLon) => ready || !inDelayedTile(p),
+  });
+  const groundAt = withBuildings(flat, buildingAt);
+  const bearing = { state, groundAt, objective: 'desired', pair } as const;
+  const solve = () => solveCalculatorTarget(link.inputs, result, -70, bearing);
+  expect(solve().distanceM).toBeNaN();
+  expect(solve().bearingSolution?.waitingFor).toBe('buildings pending');
+  expect(verifyBearingDistance(bearing, -70, 4360.86)).toBe('buildings pending');
+  ready = true;
+  const { distanceM } = solve();
+  expect(distanceM).toBeGreaterThan(0);
+  expect(distanceM).toBeLessThan(400);
+  expect(verifyBearingDistance(bearing, -70, 4360.86)).toBe('failing');
+  expect(verifyBearingDistance(bearing, -70, distanceM)).toBe('passing');
+});
+
+it('finds the passing avoidance run within elevation coverage', () => {
+  const state = freshDefaultState();
+  state.map.useTerrainElevation = true;
+  state.map.propagationModel = 'terrain';
+  const { link, result } = detailsFor(state);
+  const pair = link.pair!;
+  const origin = toLocalM(pair.rx);
+  const groundAt: Parameters<typeof activeLinkDetails>[1] = p => {
+    const point = toLocalM(p);
+    return Math.hypot(point.xM - origin.xM, point.yM - origin.yM) <= 21_300 ? 0 : null;
+  };
+  const bearing = { state, groundAt, objective: 'avoidance', pair } as const;
+  const waiting = solveCalculatorTarget(link.inputs, result, -79, {
+    ...bearing, groundAt: Object.assign((p: LatLon) => groundAt(p), { isPending: (p: LatLon) => groundAt(p) === null }),
+  });
+  expect(waiting.distanceM).toBeNaN();
+  expect(waiting.bearingSolution?.waitingFor).toBe('terrain pending');
+  const solution = solveCalculatorTarget(link.inputs, result, -79, bearing);
+  expect(solution.bearingSolution?.verifiedToM).toBeCloseTo(21_300, 0);
+  expect(solution.bearingSolution?.coverageLimited).toBe(true);
+  expect(solution.distanceM).toBeGreaterThan(0);
+  expect(solution.distanceM).toBeLessThan(15_000);
+  const edited = applyInputEdit(state, 'distanceM', solution.distanceM, groundAt);
+  if (!edited.ok) throw new Error(edited.reason);
+  expect(calculateLink(activeLinkDetails(edited.state, groundAt).inputs, 'avoidance').receivedPowerDbm).toBeLessThanOrEqual(-79);
 });

@@ -19,6 +19,8 @@ Backlog item 10 is implemented on the branch. Batch A adds protection margin and
 
 PR #19 review fixes make linked separation recalculate the full budget along the current bearing, retain manual channel and polarization losses in both sweeps, use the enabled Rx channel bandwidth for manual noise estimates, share each linked receiver's stored noise figure with the workspace, and preserve small powers in copied budgets. Scenario schema remains 10.
 
+- PR #19 follow-up verifies tile coverage before applying a solved range, reports the terrain coverage limit, and includes rooftop heights when placing Tx at the requested slant range.
+
 ### Release history (newest first)
 
 | Version | PR | What it added |

@@ -1,5 +1,6 @@
 import { frequencyRejectionDb, polarizationMismatchDb } from './isolation';
 import type { CalculatorSettings, LinkInputs, MapScenario, Sensor } from '../types';
+import { buildingsOf } from './buildings';
 import type { GroundAt } from './elevation';
 import { toLatLon, toLocalM } from './geo';
 import { solveTxAlongBearing } from './linkGeometry';
@@ -143,11 +144,12 @@ export function applyInputEdit<S extends LinkState, K extends keyof LinkInputs>(
 
   if (key === 'distanceM') {
     const local = (s: Sensor) => ({ ...toLocalM(s), aglM: s.aglM });
+    const useTerrain = state.map.useTerrainElevation;
     const solved = solveTxAlongBearing({
       tx: local(pair.tx),
       rx: local(pair.rx),
-      groundAt: (xM, yM) => groundAt(toLatLon({ xM, yM })) ?? 0,
-      flat: !state.map.useTerrainElevation,
+      groundAt: (xM, yM, role) => groundOf({ ...toLatLon({ xM, yM }), mount: pair[role].mount }, groundAt, useTerrain) ?? 0,
+      flat: !useTerrain && !buildingsOf(groundAt),
     }, value as number);
     if (!solved.ok) return solved;
     const at = toLatLon(solved.tx);

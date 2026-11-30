@@ -22,7 +22,7 @@ export const separation3dM = (ws: LinkWorkspace) => Math.hypot(
 export interface BearingInput {
   tx: AntennaPlacement;
   rx: AntennaPlacement;
-  groundAt: (xM: number, yM: number) => number;
+  groundAt: (xM: number, yM: number, role: 'tx' | 'rx') => number;
   flat: boolean;
 }
 
@@ -30,9 +30,9 @@ const fromWorkspace = (ws: LinkWorkspace): BearingInput => ({
   tx: ws.tx, rx: ws.rx, groundAt: (x, y) => groundElevationM(ws.terrain, x, y), flat: !ws.terrain.enabled,
 });
 
-const elevation = (input: BearingInput, p: AntennaPlacement) => (input.flat ? 0 : input.groundAt(p.xM, p.yM)) + p.aglM;
+const elevation = (input: BearingInput, p: AntennaPlacement, role: 'tx' | 'rx') => (input.flat ? 0 : input.groundAt(p.xM, p.yM, role)) + p.aglM;
 const separation = (input: BearingInput, tx: AntennaPlacement) =>
-  Math.hypot(tx.xM - input.rx.xM, tx.yM - input.rx.yM, elevation(input, tx) - elevation(input, input.rx));
+  Math.hypot(tx.xM - input.rx.xM, tx.yM - input.rx.yM, elevation(input, tx, 'tx') - elevation(input, input.rx, 'rx'));
 
 /** Unit plan-view direction from Rx to Tx; coincident endpoints fall back to −X. */
 function bearing(input: BearingInput) {
@@ -84,7 +84,9 @@ function radialRoots(input: BearingInput, distanceM: number): number[] {
         const gm = gap(mid);
         if (Math.sign(gm) === Math.sign(glo)) { lo = mid; glo = gm; } else hi = mid;
       }
-      roots.push((lo + hi) / 2);
+      // Roof edges can change the sign without ever reaching the requested separation.
+      const root = (lo + hi) / 2;
+      if (Math.abs(gap(root)) <= 0.00001) roots.push(root);
     }
     s0 = s1;
     g0 = g1;

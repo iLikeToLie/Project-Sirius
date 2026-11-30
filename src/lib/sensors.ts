@@ -84,7 +84,7 @@ export const removeSensor = (sensors: Sensor[], id: string) => sensors
  * The base an antenna's height above ground counts from: the ground, plus the roof when buildings
  * are on and the sensor is roof-mounted on one. Null when the ground is not known.
  */
-export function groundOf(s: Sensor, groundAt: GroundAt, useTerrain: boolean): number | null {
+export function groundOf(s: Pick<Sensor, 'lat' | 'lon' | 'mount'>, groundAt: GroundAt, useTerrain: boolean): number | null {
   const ground = useTerrain ? groundAt(s) : 0;
   const buildingAt = buildingsOf(groundAt);
   return ground === null || !buildingAt || s.mount === 'street' ? ground : ground + buildingAt(s);

@@ -63,6 +63,7 @@ export function useElevationTiles() {
         const delay = error instanceof MissingTile ? null : elevationRetryDelayMs(failures + 1);
         if (delay === null) {
           cache.current.set(key, 'failed');
+          tileArrived();
           if (!(error instanceof MissingTile)) networkFailures.current.add(key);
           settle();
           return;
@@ -108,7 +109,20 @@ export function useElevationTiles() {
   }, [load]);
 
   // version is a dependency on purpose: a new function identity tells consumers tiles changed.
-  const groundAt: GroundAt = useMemo(() => createGroundSampler(lookup, ELEVATION_ZOOM), [lookup, version]);
+  const groundAt: GroundAt = useMemo(() => Object.assign(createGroundSampler(lookup, ELEVATION_ZOOM), {
+    isPending: (p: LatLon) => {
+      const z = ELEVATION_ZOOM;
+      const { x, y, px, py } = tilePixel(p, z);
+      // The elevation sampler interpolates between pixel centres across tile boundaries.
+      for (const dx of px < 0.5 ? [-1, 0] : px >= 255.5 ? [0, 1] : [0]) {
+        for (const dy of py < 0.5 ? [-1, 0] : py >= 255.5 ? [0, 1] : [0]) {
+          const entry = cache.current.get(`${z}/${x + dx}/${y + dy}`);
+          if (entry === 'pending' || (entry === undefined && insideDem(z, x + dx, y + dy))) return true;
+        }
+      }
+      return false;
+    },
+  }), [lookup, version]);
   const samplerAt = useCallback((z: number) => createGroundSampler(lookup, z), [lookup, version]);
 
   return { groundAt, samplerAt, ensure, ensureBox, version, status };

@@ -1,15 +1,24 @@
 import { useTileVersion } from './useTileVersion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BUILDING_BOUNDS, BUILDING_TILE_URL, BUILDING_ZOOM, createBuildingSampler, type BuildingLookup, type BuildingTile } from '../../lib/buildings';
+import { BUILDING_BOUNDS, BUILDING_TILE_URL, BUILDING_ZOOM, buildingPathTiles, createBuildingSampler, type BuildingLookup, type BuildingTile } from '../../lib/buildings';
 import { elevationRetryDelayMs, tilePixel } from '../../lib/elevation';
 import type { LatLon } from '../../lib/geo';
 
 export type BuildingStatus = 'idle' | 'loading' | 'ready' | 'offline';
 const MAX_TILES_PER_REQUEST = 96;
 
+const tileBounds = new Map<number, { nw: ReturnType<typeof tilePixel>; se: ReturnType<typeof tilePixel> }>();
+
 function insideBounds(z: number, x: number, y: number) {
-  const nw = tilePixel({ lat: BUILDING_BOUNDS.maxLat, lon: BUILDING_BOUNDS.minLon }, z);
-  const se = tilePixel({ lat: BUILDING_BOUNDS.minLat, lon: BUILDING_BOUNDS.maxLon }, z);
+  let bounds = tileBounds.get(z);
+  if (!bounds) {
+    bounds = {
+      nw: tilePixel({ lat: BUILDING_BOUNDS.maxLat, lon: BUILDING_BOUNDS.minLon }, z),
+      se: tilePixel({ lat: BUILDING_BOUNDS.minLat, lon: BUILDING_BOUNDS.maxLon }, z),
+    };
+    tileBounds.set(z, bounds);
+  }
+  const { nw, se } = bounds;
   return x >= nw.x && x <= se.x && y >= nw.y && y <= se.y;
 }
 
@@ -45,6 +54,7 @@ export function useBuildingTiles() {
 
   const lookup: BuildingLookup = useCallback((z, x, y) => {
     const entry = cache.current.get(`${z}/${x}/${y}`);
+    if (entry === undefined && !insideBounds(z, x, y)) return 'empty';
     return entry === 'pending' ? undefined : entry;
   }, []);
 
@@ -57,7 +67,7 @@ export function useBuildingTiles() {
       .then((tile) => {
         cache.current.set(key, tile);
         failures.current.delete(key);
-        if (tile !== 'empty') tileArrived();
+        tileArrived();
         settle();
       })
       .catch(() => {
@@ -93,13 +103,7 @@ export function useBuildingTiles() {
   const ensurePaths = useCallback((segments: [LatLon, LatLon][]) => {
     const keys = new Set<string>();
     for (const [a, b] of segments) {
-      const pa = tilePixel(a, BUILDING_ZOOM), pb = tilePixel(b, BUILDING_ZOOM);
-      const ax = pa.x * 256 + pa.px, ay = pa.y * 256 + pa.py, bx = pb.x * 256 + pb.px, by = pb.y * 256 + pb.py;
-      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 64));
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        keys.add(`${BUILDING_ZOOM}/${Math.floor((ax + (bx - ax) * t) / 256)}/${Math.floor((ay + (by - ay) * t) / 256)}`);
-      }
+      for (const { x, y } of buildingPathTiles(a, b)) keys.add(`${BUILDING_ZOOM}/${x}/${y}`);
     }
     load(keys);
   }, [load]);

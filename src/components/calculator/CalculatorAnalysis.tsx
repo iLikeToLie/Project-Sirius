@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { LinkObjective } from '../../types';
 import type { activeLinkDetails, LinkState } from '../../lib/activeLink';
 import { flatGround } from '../../lib/buildings';
-import { bearingScanLimitM, budgetSteps, calculatorTargetDbm, fresnelClearance, inputSensitivity, limitingClearance, solveCalculatorTarget, type calculatorDetails } from '../../lib/calculatorExtras';
+import { bearingScanLimitM, budgetSteps, calculatorTargetDbm, fresnelClearance, inputSensitivity, limitingClearance, solveCalculatorTarget, verifyBearingDistance, type calculatorDetails } from '../../lib/calculatorExtras';
 import { ELEVATION_ZOOM, type GroundAt } from '../../lib/elevation';
 import { toLatLon, toLocalM, type LatLon } from '../../lib/geo';
 import { formatNumber, type LinkResult } from '../../lib/rf';
@@ -45,10 +45,12 @@ function SolveTarget({ link, result, details, objective, editInput, profileSourc
   ) : null, [open, inputs, result, targetDbm, pair, solveState, groundAt, objective]);
   const limitM = pair ? bearingScanLimitM(link, targetDbm) : NaN;
   const { ensureBox, ensureBuildings, useTerrainElevation } = profileSource ?? {};
+  const txLat = pair?.tx.lat, txLon = pair?.tx.lon, rxLat = pair?.rx.lat, rxLon = pair?.rx.lon;
   useEffect(() => {
-    if (!open || !pair || !Number.isFinite(limitM)) return;
-    const from = toLocalM(pair.rx);
-    const tx = toLocalM(pair.tx);
+    if (!open || txLat === undefined || txLon === undefined || rxLat === undefined || rxLon === undefined || !Number.isFinite(limitM)) return;
+    const rx = { lat: rxLat, lon: rxLon };
+    const from = toLocalM(rx);
+    const tx = toLocalM({ lat: txLat, lon: txLon });
     const length = Math.hypot(tx.xM - from.xM, tx.yM - from.yM);
     const ux = length ? (tx.xM - from.xM) / length : -1;
     const uy = length ? (tx.yM - from.yM) / length : 0;
@@ -66,14 +68,33 @@ function SolveTarget({ link, result, details, objective, editInput, profileSourc
         );
       }
     }
-    ensureBuildings?.([[pair.rx, point(limitM)]]);
-  }, [open, pair, limitM, ensureBox, ensureBuildings, useTerrainElevation]);
+    ensureBuildings?.([[rx, point(limitM)]]);
+  }, [open, txLat, txLon, rxLat, rxLon, limitM, ensureBox, ensureBuildings, useTerrainElevation]);
   if (!solution) return null;
   const distanceM = pair && !groundAt ? NaN : solution.distanceM;
   const canApplyDistance = distanceM > 0 && Number.isFinite(distanceM);
+  const bearing = solution.bearingSolution;
+  const waitingMessage = (status: ReturnType<typeof verifyBearingDistance> | undefined) => {
+    if (status === 'buildings pending') return 'Waiting for building data';
+    if (status === 'terrain pending') return 'Waiting for elevation data';
+    return undefined;
+  };
+  const unavailable = waitingMessage(bearing?.waitingFor)
+    ?? (bearing?.hasPassing ? 'No passing separation extends to the coverage limit'
+      : bearing?.terrainUnavailable && !Number.isFinite(bearing.verifiedToM) ? 'Terrain data is unavailable along this bearing'
+      : pair && bearing ? 'No verified separation along this bearing meets the target' : 'Unavailable');
   const apply = (key: NumericInput, value: number, label: string, enabled = true) => (
     <button type="button" className="ghost" disabled={!enabled || !Number.isFinite(value)}
-      aria-label={`Apply ${label}`} onClick={() => setError(editInput(key, value) ?? '')}>Apply</button>
+      aria-label={`Apply ${label}`} onClick={() => {
+        if (key === 'distanceM' && pair && groundAt) {
+          const status = verifyBearingDistance({ state: solveState, groundAt, objective, pair }, targetDbm, value);
+          if (status !== 'passing') {
+            setError(waitingMessage(status) ?? 'The solved distance could not be verified against the target.');
+            return;
+          }
+        }
+        setError(editInput(key, value) ?? '');
+      }}>Apply</button>
   );
 
   return <div className="calculator-detail-content">
@@ -82,10 +103,12 @@ function SolveTarget({ link, result, details, objective, editInput, profileSourc
     </select></label>}
     {desired && custom && <CommitField preservePrecision label="Margin above sensitivity" unit="dB" value={marginDb ?? inputs.fadeMarginTargetDb} onCommit={value => { setMarginDb(value); setError(''); return undefined; }} />}
     <p>{desired ? 'Target receive level' : 'Protected limit'} {reading(targetDbm, 'dBm')}</p>
-    <p className="muted">{pair ? `Recalculates the link budget at sampled distances along this bearing, up to ${reading(limitM, 'm')}. ${desired ? 'Shows the farthest passing sample after refinement.' : 'Shows the start of the passing samples that extend to the scan limit.'}` : 'Manual separation uses free-space path loss with other losses held fixed.'}</p>
+    <p className="muted">{pair ? `Recalculates the link budget at sampled distances along this bearing, up to ${reading(limitM, 'm')}. ${desired ? 'Shows the farthest passing sample after refinement.' : 'Shows the start of the passing samples that extend to the farthest verified distance.'}` : 'Manual separation uses free-space path loss with other losses held fixed.'}</p>
     {!link.elevationKnown && <p className="muted">Elevation is unavailable for this link.</p>}
+    {bearing?.coverageLimited && !bearing.waitingFor && Number.isFinite(bearing.verifiedToM) && bearing.verifiedToM < limitM &&
+      <p className="muted">Verified out to {reading(bearing.verifiedToM / 1000, 'km')}. Terrain data is unavailable beyond that distance.</p>}
     <dl className="calculator-readouts">
-      <div><dt>{desired ? 'Maximum slant range' : 'Minimum separation'}{pair && ' along this bearing'}</dt><dd>{canApplyDistance ? reading(distanceM, 'm') : pair ? 'No separation along this bearing meets the target' : 'Unavailable'} {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}</dd></div>
+      <div><dt>{desired ? 'Maximum slant range' : 'Minimum separation'}{pair && ' along this bearing'}</dt><dd>{canApplyDistance ? reading(distanceM, 'm') : unavailable} {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}</dd></div>
       <div><dt>{desired ? 'Minimum Tx power' : 'Maximum Tx power'} (fixed path losses)</dt><dd>{reading(solution.transmitPowerDbm, 'dBm')} {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power')}</dd></div>
       <div><dt>Change in combined Tx + Rx gain (fixed path losses)</dt><dd>{Number.isFinite(solution.gainChangeDb) ? `${signed(solution.gainChangeDb)} dB` : 'Unavailable'}</dd></div>
     </dl>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_STATE } from '../data/defaults';
 import type { MapScenario, Sensor, SensorRole } from '../types';
 import { activeElevationKnown, activeInputs, activePair, applyInputEdit, zoneReceiver, type LinkState } from './activeLink';
+import { withBuildings } from './buildings';
 import { newSectorModel } from './antenna';
 import { calculateLink } from './rf';
 import type { GroundAt } from './elevation';
@@ -238,4 +239,18 @@ describe('strongest link with unknown ground', () => {
     expect(activePair(m, groundAt, DEFAULT_STATE.inputs)?.tx.id).toBe(T1.id);
     expect(activePair(m, flat, DEFAULT_STATE.inputs)?.tx.id).toBe(T2.id);
   });
+});
+
+it('uses the roof at the candidate position to apply a 125 m slant range', () => {
+  const tx = { ...T1, ...offsetLatLon(SG_REFERENCE, 200, 0), aglM: 10 };
+  const rx = { ...R1, ...SG_REFERENCE, aglM: 10, mount: 'street' } as const;
+  const state = { inputs: DEFAULT_STATE.inputs, map: map([{ ...tx, mount: 'roof' }, rx], {
+    selectedId: rx.id, propagationModel: 'terrain', buildings: true, useTerrainElevation: false,
+  }) };
+  const origin = toLocalM(rx);
+  const groundAt = withBuildings(flat, p => toLocalM(p).xM - origin.xM < 150 ? 100 : 0);
+  const edited = applyInputEdit(state, 'distanceM', 125, groundAt);
+  if (!edited.ok) throw new Error(edited.reason);
+  expect(activeInputs(edited.state, groundAt).distanceM).toBeCloseTo(125, 2);
+  expect(applyInputEdit(state, 'distanceM', 75, groundAt).ok).toBe(false);
 });

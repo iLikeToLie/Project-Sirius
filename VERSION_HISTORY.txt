@@ -713,6 +713,8 @@ Key changes:
   current bearing; sweeps keep manual channel and polarization losses;
   manual noise uses the enabled Rx channel bandwidth; Calculator and Link
   workspace share receiver noise figure; copied budgets preserve small powers.
+- PR #19 follow-up: Verify tile coverage before Apply, report the terrain
+  coverage limit, and include rooftop heights in slant-range edits.
 - 513 unit tests pass across 41 files. Checked in Chromium at 1440 and
   390 px wide.
 Calculation scope and limitations:
