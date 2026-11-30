@@ -8,10 +8,18 @@ Last updated 30 November 2026. Everything needed to continue this work on anothe
 |---|---|
 | Repository | `github.com/iLikeToLie/Project-Sirius` (renamed from `friis-rf-calculator`; GitHub forwards the old repo URL). |
 | Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). |
-| Branch to work from | **`main`** (head `a2ece93`, 30 November, squash merge of PR #19; `package.json` 1.14.0). Feature branch `claude/epic-franklin-vhndjg` is merged. |
+| Branch to work from | **`claude/epic-franklin-vhndjg`** for the web 1.15.0 Calculator redesign (not yet merged; `package.json` 1.15.0). `main` head is `a2ece93` (squash merge of PR #19, web 1.14.0). |
 | Tests | 475 unit tests across 38 files on `main` (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
 
 ### Recent work (30 November 2026)
+
+**Calculator redesign, web 1.15.0 (on `claude/epic-franklin-vhndjg`, not merged).** The user found the 1.14.0 Link details panel looked detached from the rest of the Calculator. A concept with three directions is at https://claude.ai/artifact/Nr1zJqmJn4Sq3L6jHjQ6Sr. Decisions (user, 30 Nov): **direction B**; the Analysis panel **remembers its last tab** on this device (`usePref` key `calculator-analysis-tab`); the rail tiles drop Wavelength (now the FSPL note) and Received power in mW (now in the Power & noise tab); on phones the tabs are a **scrolling strip**. `DESIGN.md` no longer refers to the earlier CME Tracker idea. Plan and constraints: `docs/superpowers/plans/2026-11-30-calculator-redesign.md`. Opus planned and reviewed, and Codex ran three batches:
+- shared `Tabs`, `ReadoutTile` and `Toggle`, plus a themed path-profile chart (this also restyles the drawer);
+- Receiver, Channel and polarization, and Limits moved into Model inputs (`CalculatorInputs.tsx`);
+- a sticky results rail with both verdicts and six tiles, and `CalculatorAnalysisPanel.tsx` (renamed from `LinkDetails.tsx`) with Budget, Solve, Clearance, Sensitivity and Power & noise tabs.
+
+The review fixed a sticky-rail overlap (the Analysis panel now sits outside the Calculator grid), the type scale and the phone sensitivity table. 523 unit tests pass (2 new); `tsc -b` and `vite build` pass. Chromium at 1440 px and 390 px: no page-level horizontal scroll, no console errors, and arrow keys move between tabs. Possible follow-up: direction C (the schematic drawn as the waterfall).
+
 
 On `claude/epic-franklin-vhndjg`, Calculator pattern loss now uses the active pair's real antenna elevations, matching Link workspace pair evaluation and the Link budget drawer. Model-owned gain fields are read-only and name the antenna model. Other loss shows the editable manual value and a separate map-derived amount, both included in the budget. The elevation callout covers missing interior terrain samples as well as endpoints.
 
