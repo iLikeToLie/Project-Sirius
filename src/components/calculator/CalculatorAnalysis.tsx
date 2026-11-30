@@ -6,7 +6,7 @@ import { bearingScanLimitM, budgetSteps, calculatorTargetDbm, fresnelClearance, 
 import { ELEVATION_ZOOM, type GroundAt } from '../../lib/elevation';
 import { toLatLon, toLocalM, type LatLon } from '../../lib/geo';
 import { calculateLink, formatNumber, type LinkResult } from '../../lib/rf';
-import { CommitField } from '../ui';
+import { CommitField, ReadoutTile } from '../ui';
 
 const PathProfileChart = lazy(() => import('../map/PathProfileChart').then(module => ({ default: module.PathProfileChart })));
 
@@ -88,7 +88,7 @@ const signed = (value: number) => `${value > 0 ? '+' : ''}${formatNumber(value)}
 
 type SolveProps = Props & { profileSource?: ProfileSource; solveState: LinkState };
 
-function SolveTarget({ link, result, details, objective, editInput, profileSource, solveState, open }: SolveProps & { open: boolean }) {
+export function SolveTarget({ link, result, details, objective, editInput, profileSource, solveState, open }: SolveProps & { open: boolean }) {
   const { inputs, pair, txGainNote, rxGainNote } = link;
   const desired = objective === 'desired';
   const [custom, setCustom] = useState(false);
@@ -152,7 +152,7 @@ function SolveTarget({ link, result, details, objective, editInput, profileSourc
       }}>Apply</button>
   );
 
-  return <div className="calculator-detail-content">
+  return <div className="analysis-content">
     {desired && <label>Target <select value={custom ? 'custom' : 'required'} onChange={event => { setCustom(event.target.value === 'custom'); setError(''); }}>
       <option value="required">Required level</option><option value="custom">Custom margin</option>
     </select></label>}
@@ -162,63 +162,80 @@ function SolveTarget({ link, result, details, objective, editInput, profileSourc
     {!link.elevationKnown && <p className="muted">Elevation is unavailable for this link.</p>}
     {bearing?.coverageLimited && !bearing.waitingFor && Number.isFinite(bearing.verifiedToM) && bearing.verifiedToM < limitM &&
       <p className="muted">Verified out to {reading(bearing.verifiedToM / 1000, 'km')}. Terrain data is unavailable beyond that distance.</p>}
-    <dl className="calculator-readouts">
-      <div><dt>{desired ? 'Maximum slant range' : 'Minimum separation'}{pair && ' along this bearing'}</dt><dd>{canApplyDistance ? reading(distanceM, 'm') : unavailable} <RetryPath issue={distanceIssue} tx={pair?.rx} rx={scanEnd} source={profileSource} /> {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}</dd></div>
-      <div><dt>{desired ? 'Minimum Tx power' : 'Maximum Tx power'} (fixed path losses)</dt><dd>{pathIssue ? pathMessages[pathIssue] : reading(solution.transmitPowerDbm, 'dBm')} <RetryPath issue={pathIssue} tx={pair?.tx} rx={pair?.rx} source={profileSource} /> {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power', !pathIssue)}</dd></div>
-      <div><dt>Change in combined Tx + Rx gain (fixed path losses)</dt><dd>{pathIssue ? pathMessages[pathIssue] : Number.isFinite(solution.gainChangeDb) ? `${signed(solution.gainChangeDb)} dB` : 'Unavailable'}</dd></div>
-    </dl>
-    <div className="calculator-solve-gains">
-      {txGainNote ? <p>Tx gain. {txGainNote}</p> : <div>Tx gain {apply('txGainDbi', inputs.txGainDbi + solution.gainChangeDb, 'gain change to Tx', !pathIssue)}</div>}
-      {rxGainNote ? <p>Rx gain. {rxGainNote}</p> : <div>Rx gain {apply('rxGainDbi', inputs.rxGainDbi + solution.gainChangeDb, 'gain change to Rx', !pathIssue)}</div>}
+    <div className="solve-cards">
+      <div className="solve-card">
+        <h3>{desired ? 'Maximum slant range' : 'Minimum separation'}</h3>
+        <strong>{canApplyDistance ? reading(distanceM, 'm') : unavailable}</strong>
+        <p className="muted">{pair ? 'Along this bearing' : 'Free-space path'}</p>
+        <RetryPath issue={distanceIssue} tx={pair?.rx} rx={scanEnd} source={profileSource} />
+        {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}
+      </div>
+      <div className="solve-card">
+        <h3>{desired ? 'Minimum Tx power' : 'Maximum Tx power'}</h3>
+        <strong>{pathIssue ? pathMessages[pathIssue] : reading(solution.transmitPowerDbm, 'dBm')}</strong>
+        <p className="muted">Fixed path losses</p>
+        <RetryPath issue={pathIssue} tx={pair?.tx} rx={pair?.rx} source={profileSource} />
+        {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power', !pathIssue)}
+      </div>
+      <div className="solve-card">
+        <h3>Change in combined Tx + Rx gain</h3>
+        <strong>{pathIssue ? pathMessages[pathIssue] : Number.isFinite(solution.gainChangeDb) ? `${signed(solution.gainChangeDb)} dB` : 'Unavailable'}</strong>
+        <p className="muted">Fixed path losses</p>
+        {txGainNote ? <p className="muted">Tx gain. {txGainNote}</p> : <div>Tx gain {apply('txGainDbi', inputs.txGainDbi + solution.gainChangeDb, 'gain change to Tx', !pathIssue)}</div>}
+        {rxGainNote ? <p className="muted">Rx gain. {rxGainNote}</p> : <div>Rx gain {apply('rxGainDbi', inputs.rxGainDbi + solution.gainChangeDb, 'gain change to Rx', !pathIssue)}</div>}
+      </div>
     </div>
     {error && <p className="field-error" role="alert">{error}</p>}
   </div>;
 }
 
-function BudgetWaterfall({ link, result, details, objective }: Props) {
+export function BudgetTable({ link, result, details, objective }: Omit<Props, 'editInput'>) {
+  const [showZeroRows, setShowZeroRows] = useState(false);
   const targetDbm = calculatorTargetDbm(link.inputs, objective, details.protectedLimitDbm);
   const steps = budgetSteps(link.inputs, result, details.losses);
   const levels = [targetDbm, ...steps.map(step => step.levelDbm)];
   const available = levels.every(Number.isFinite);
-  const min = Math.min(...levels);
-  const span = Math.max(1, Math.max(...levels) - min);
-  const x = (level: number) => 12 + 296 * ((level - min) / span);
-  const height = steps.length * 17 + 10;
+  const min = Math.min(...levels) - 5;
+  const span = Math.max(...levels) + 5 - min;
+  const percent = (level: number) => 100 * (level - min) / span;
+  const zero = Math.max(0, Math.min(100, percent(0)));
+  const zeroRows = steps.filter(step => step.changeDb === 0).length;
 
-  return <details>
-    <summary>Budget waterfall</summary>
-    <div className="calculator-detail-content">
-      {available ? <>
-        <p>{objective === 'desired' ? 'Required level' : 'Protected limit'} {reading(targetDbm, 'dBm')} (dashed line)</p>
-        <svg className="calculator-waterfall" viewBox={`0 0 320 ${height}`} aria-hidden="true">
-          <path d={`M ${x(targetDbm)} 0 V ${height}`} stroke="currentColor" strokeDasharray="4 3" />
-          {steps.map(({ label, changeDb, levelDbm }, index) => {
-            const y = 12 + index * 17;
-            const end = x(levelDbm);
-            const start = index ? x(steps[index - 1].levelDbm) : end;
-            return <g key={label}>
-              {index > 0 && <path d={`M ${start} ${y - 17} V ${y}`} stroke="currentColor" opacity=".45" />}
-              {changeDb !== null && <path d={`M ${start} ${y} H ${end}`} stroke={changeDb < 0 ? 'var(--red)' : 'var(--green)'} strokeWidth="5" />}
-              <circle cx={end} cy={y} r="3" fill="currentColor" />
-              <text x={end < 24 ? end + 6 : end - 6} y={y - 3} textAnchor={end < 24 ? 'start' : 'end'} fill="currentColor" fontSize="9">{index + 1}</text>
-            </g>;
-          })}
-        </svg>
-        <table className="calculator-table" aria-label="Budget waterfall values">
-          <thead><tr><th scope="col">Step</th><th scope="col">Change (dB)</th><th scope="col">Level (dBm)</th></tr></thead>
-          <tbody>{steps.map(({ label, changeDb, levelDbm }, index) => <tr key={label}><th scope="row">{index + 1}. {label}</th><td>{changeDb === null ? '—' : signed(changeDb)}</td><td>{formatNumber(levelDbm)}</td></tr>)}</tbody>
-        </table>
-      </> : <p>Budget waterfall unavailable.</p>}
+  return <>
+    <b>{details.pairName}</b>
+    <p>{objective === 'desired' ? 'Required level' : 'Protected limit'} {reading(targetDbm, 'dBm')}</p>
+    {zeroRows > 0 && <button type="button" className="ghost" aria-controls="calculator-budget-table" onClick={() => setShowZeroRows(current => !current)}>
+      {showZeroRows ? 'Hide zero rows' : `Show ${zeroRows} zero rows`}
+    </button>}
+    <div className="analysis-table-scroll">
+      <table className="budget-table" id="calculator-budget-table" aria-label="Link budget steps">
+        <thead><tr><th scope="col">Step</th><td aria-hidden="true" /><th scope="col">Change (dB)</th><th scope="col">Level (dBm)</th></tr></thead>
+        <tbody>{steps.map(({ label, changeDb, levelDbm }, index) => {
+          const end = percent(levelDbm);
+          const start = changeDb === null ? zero : percent(steps[index - 1].levelDbm);
+          const barClass = changeDb === null ? 'bar-level' : changeDb < 0 ? 'bar-loss' : 'bar-gain';
+          return <tr key={label} hidden={changeDb === 0 && !showZeroRows}>
+            <th scope="row">{label}</th>
+            <td className="budget-bar-cell" aria-hidden="true">{available && <>
+              <span className={barClass} style={{ left: `${Math.min(start, end)}%`, width: `${Math.abs(end - start)}%` }} />
+              <span className="bar-target" style={{ left: `${percent(targetDbm)}%` }} />
+            </>}</td>
+            <td>{changeDb === null ? '—' : signed(changeDb)}</td>
+            <td>{formatNumber(levelDbm)}</td>
+          </tr>;
+        })}</tbody>
+      </table>
     </div>
-  </details>;
+  </>;
 }
 
-function ClearanceReadout({ clearance }: { clearance: NonNullable<ReturnType<typeof fresnelClearance>> }) {
-  return <dl className="calculator-readouts">
-    <div><dt>First Fresnel radius</dt><dd>{reading(clearance.radiusM, 'm')}</dd></div>
-    <div><dt>Clearance as % of F1</dt><dd>{formatNumber(clearance.clearancePercent)}%</dd></div>
-    <div><dt>60% clearance rule</dt><dd>{clearance.passes ? 'Pass' : 'Fail'}</dd></div>
-  </dl>;
+function ClearanceReadout({ clearance, fromTxM }: { clearance: NonNullable<ReturnType<typeof fresnelClearance>>; fromTxM?: number }) {
+  return <div className="metric-grid clearance-grid">
+    <ReadoutTile label="60% clearance rule" value={clearance.passes ? 'Pass' : 'Fail'} unit="" tone={clearance.passes ? 'good' : 'danger'} />
+    <ReadoutTile label="Clearance as % of F1" value={formatNumber(clearance.clearancePercent)} unit="%" />
+    <ReadoutTile label="First Fresnel radius" value={formatNumber(clearance.radiusM)} unit="m" />
+    {fromTxM !== undefined && <ReadoutTile label="Limiting obstruction" value={formatNumber(fromTxM)} unit="m" note="Distance from Tx" />}
+  </div>;
 }
 
 function LinkedProfile({ pair, frequencyGhz, source }: { pair: NonNullable<Props['link']['pair']>; frequencyGhz: number; source: ProfileSource }) {
@@ -235,60 +252,57 @@ function LinkedProfile({ pair, frequencyGhz, source }: { pair: NonNullable<Props
   const clearance = useMemo(() => limitingClearance(tx, rx, sampler, frequencyGhz), [tx, rx, sampler, frequencyGhz]);
   if (!Number.isFinite(frequencyGhz) || frequencyGhz <= 0) return <p>Path profile unavailable. Enter a positive frequency.</p>;
   return <>
+    {clearance ? <ClearanceReadout clearance={clearance} fromTxM={clearance.fromTxM} /> : <p>Limiting clearance unavailable. An interior elevation sample is needed.</p>}
     <Suspense fallback={<p>Loading path profile…</p>}>
       <PathProfileChart tx={tx} rx={rx} groundAt={sampler} frequencyGhz={frequencyGhz} />
     </Suspense>
-    {clearance ? <><p>Limiting obstruction at {reading(clearance.fromTxM, 'm')} from Tx along the ground profile.</p><ClearanceReadout clearance={clearance} /></> : <p>Limiting clearance unavailable. An interior elevation sample is needed.</p>}
   </>;
 }
 
-function FresnelSection({ link, result, profileSource }: Pick<Props, 'link' | 'result'> & { profileSource?: ProfileSource }) {
-  const [open, setOpen] = useState(false);
+export function FresnelSection({ link, result, profileSource, active }: Pick<Props, 'link' | 'result'> & { profileSource?: ProfileSource; active: boolean }) {
   const [obstructionM, setObstructionM] = useState<number>();
   const [heightM, setHeightM] = useState(0);
   const { inputs, pair } = link;
+  if (pair) {
+    if (!active) return null;
+    return profileSource ? <LinkedProfile pair={pair} frequencyGhz={inputs.frequencyGhz} source={profileSource} /> : <p>Path profile unavailable.</p>;
+  }
+
   const fromTxM = obstructionM ?? inputs.distanceM / 2;
   const clearance = fresnelClearance(inputs.distanceM, fromTxM, heightM, result.wavelengthM);
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Fresnel clearance and path profile</summary>
-    <div className="calculator-detail-content">
-      {pair ? open && (profileSource ? <LinkedProfile pair={pair} frequencyGhz={inputs.frequencyGhz} source={profileSource} /> : <p>Path profile unavailable.</p>) : <>
-        <CommitField preservePrecision label="Obstruction distance from Tx" unit="m" value={fromTxM} onCommit={value => {
-          if (value <= 0 || value >= inputs.distanceM) return 'Enter a distance between Tx and Rx.';
-          setObstructionM(value);
-          return undefined;
-        }} />
-        <CommitField preservePrecision label="Obstruction height relative to the direct ray" unit="m" help="Positive above the ray, negative below it." value={heightM} onCommit={value => { setHeightM(value); return undefined; }} />
-        {clearance ? <ClearanceReadout clearance={clearance} /> : <p>Clearance unavailable. Use a valid link and an obstruction between Tx and Rx.</p>}
-      </>}
+  return <>
+    {clearance ? <ClearanceReadout clearance={clearance} /> : <p>Clearance unavailable. Use a valid link and an obstruction between Tx and Rx.</p>}
+    <div className="form-grid two">
+      <CommitField preservePrecision label="Obstruction distance from Tx" unit="m" value={fromTxM} onCommit={value => {
+        if (value <= 0 || value >= inputs.distanceM) return 'Enter a distance between Tx and Rx.';
+        setObstructionM(value);
+        return undefined;
+      }} />
+      <CommitField preservePrecision label="Obstruction height relative to the direct ray" unit="m" help="Positive above the ray, negative below it." value={heightM} onCommit={value => { setHeightM(value); return undefined; }} />
     </div>
-  </details>;
+  </>;
 }
 
-function SensitivityTable({ link, result, objective, details }: Props) {
+export function SensitivityTable({ link, result, objective, details }: Omit<Props, 'editInput'>) {
   const targetDbm = calculatorTargetDbm(link.inputs, objective, details.protectedLimitDbm);
   const rows = inputSensitivity(link.inputs, objective, targetDbm, link.manualOtherLossDb);
-  return <details>
-    <summary>Per-input sensitivity</summary>
-    <div className="calculator-detail-content">
-      <p className="muted">Change in headroom {objective === 'desired' ? 'above required level' : 'below protected limit'} (dB), with other inputs and losses held fixed. Loss reductions stop at zero.</p>
-      {Number.isFinite(result.receivedPowerDbm) && Number.isFinite(targetDbm) ? <table className="calculator-table" aria-label="Changes in objective headroom">
-        <thead><tr><th scope="col">Input</th><th scope="col">Decrease</th><th scope="col">Increase</th></tr></thead>
-        <tbody>{rows.map(row => <tr key={row.label}><th scope="row">{row.label}</th><td>{row.lowLabel}<br /><strong>{signed(row.lowDb)} dB</strong></td><td>{row.highLabel}<br /><strong>{signed(row.highDb)} dB</strong></td></tr>)}</tbody>
-      </table> : <p>Input sensitivity unavailable.</p>}
-    </div>
-  </details>;
-}
+  const maxChange = Math.max(0, ...rows.flatMap(({ lowDb, highDb }) => [lowDb, highDb].filter(Number.isFinite).map(Math.abs)));
+  const bar = (value: number) => maxChange > 0 && Number.isFinite(value) && value !== 0
+    ? <span className={value > 0 ? 'bar-gain' : 'bar-loss'} style={{ width: `${100 * Math.abs(value) / maxChange}%` }} />
+    : null;
 
-export function CalculatorAnalysis({ profileSource, solveState, ...props }: SolveProps) {
-  const [solveOpen, setSolveOpen] = useState(false);
   return <>
-    <details onToggle={event => setSolveOpen(event.currentTarget.open)}>
-      <summary>Solve for a target</summary>
-      <SolveTarget {...props} profileSource={profileSource} solveState={solveState} open={solveOpen} />
-    </details>
-    <BudgetWaterfall {...props} />
-    <FresnelSection link={props.link} result={props.result} profileSource={profileSource} />
-    <SensitivityTable {...props} />
+    <p className="muted">Change in headroom {objective === 'desired' ? 'above required level' : 'below protected limit'} (dB), with other inputs and losses held fixed. Loss reductions stop at zero.</p>
+    {Number.isFinite(result.receivedPowerDbm) && Number.isFinite(targetDbm) ? <div className="analysis-table-scroll">
+      <table className="sensitivity-table" aria-label="Changes in objective headroom">
+        <thead><tr><th scope="col">Input</th><th scope="col">Decrease</th><td aria-hidden="true" /><th scope="col">Increase</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.label}>
+          <th scope="row">{row.label}</th>
+          <td><small>{row.lowLabel}</small><strong>{signed(row.lowDb)} dB</strong></td>
+          <td aria-hidden="true"><div className="sensitivity-bars"><div>{bar(row.lowDb)}</div><div>{bar(row.highDb)}</div></div></td>
+          <td><small>{row.highLabel}</small><strong>{signed(row.highDb)} dB</strong></td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <p>Input sensitivity unavailable.</p>}
   </>;
 }

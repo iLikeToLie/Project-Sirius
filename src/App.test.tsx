@@ -191,3 +191,25 @@ it('marks received power as provisional while the active building path is pendin
   ready = true;
   expect(render()).not.toContain('Path data loading - results may change');
 });
+
+describe('Calculator Analysis', () => {
+  it('renders all five tab panels with only Budget visible by default', () => {
+    const html = renderCalculator(freshDefaultState());
+    const panels = html.match(/<div role="tabpanel"[^>]*>/g) ?? [];
+    expect(panels).toHaveLength(5);
+    for (const id of ['budget', 'solve', 'clearance', 'sensitivity', 'power']) {
+      const panel = panels.find(tag => tag.includes(`id="calculator-analysis-panel-${id}"`));
+      expect(panel).toBeDefined();
+      expect(panel?.includes('hidden=""')).toBe(id !== 'budget');
+    }
+  });
+
+  it('keeps zero-change budget rows in the markup with the hidden attribute', () => {
+    const html = renderCalculator(freshDefaultState());
+    const table = html.match(/<table class="budget-table"[^>]*>[\s\S]*?<\/table>/)?.[0] ?? '';
+    const zeroRows = (table.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g) ?? [])
+      .filter(row => /<td>0\.00<\/td><td>[^<]+<\/td><\/tr>$/.test(row));
+    expect(zeroRows.length).toBeGreaterThan(0);
+    for (const row of zeroRows) expect(row).toMatch(/^<tr\b[^>]* hidden=""/);
+  });
+});

@@ -265,9 +265,6 @@ tbody tr:hover { background: var(--surface-elevated); }
 .guide-list b { color: var(--body); }
 
 @media (max-width: 1180px) {
-  .calculator-layout { grid-template-columns: 1fr; }
-  .results-column { grid-template-columns: 1fr 1fr; }
-  .result-hero, .callout { grid-column: span 2; }
   .form-grid.four { grid-template-columns: repeat(2, 1fr); }
 }
 
@@ -461,7 +458,7 @@ tbody tr:hover { background: var(--surface-elevated); }
 .guide-hero { background: linear-gradient(145deg, rgba(74, 53, 20, .34), rgba(15, 20, 32, .98) 65%); }
 .formula code { color: var(--yellow); background: var(--canvas); border-color: var(--hairline); }
 
-@media (max-width: 1180px) {
+@media (max-width: 1100px) {
   .calculator-layout { grid-template-columns: 1fr; }
   .link-schematic, .inputs-panel, .results-column { grid-column: 1; grid-row: auto; }
   .results-column { grid-template-columns: 1fr 1fr; }
@@ -1058,34 +1055,15 @@ tbody tr:hover { background: var(--surface-elevated); }
   .antenna-editor.form-grid.two { grid-template-columns: minmax(0, 1fr); }
 }
 
-.calculator-details { grid-column: 1 / -1; padding: 16px; min-width: 0; overflow-wrap: anywhere; }
-.calculator-details h3 { margin: 0 0 8px; }
-.calculator-details details { border-top: 1px solid var(--hairline); }
-.calculator-details summary { cursor: pointer; padding: 10px 0; font-weight: 650; }
-.calculator-detail-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-bottom: 10px; }
-.calculator-detail-content p { margin: 0; }
-.calculator-detail-content button { justify-self: start; }
 .calculator-readouts { display: grid; gap: 5px; margin: 0; }
 .calculator-readouts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; }
 .calculator-readouts dt { color: var(--mute); }
 .calculator-readouts dd { margin: 0; font-variant-numeric: tabular-nums; }
-.calculator-verdict, .calculator-limit-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.calculator-solve-gains { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.calculator-waterfall { width: 100%; max-width: 400px; height: auto; }
-.calculator-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
-.calculator-table :is(th, td) { padding: 6px 4px; border-bottom: 1px solid var(--hairline); text-align: right; font-variant-numeric: tabular-nums; }
-.calculator-table th:first-child { text-align: left; }
-@media (max-width: 560px) { .calculator-table { display: block; overflow-x: auto; font-size: .8rem; } .calculator-table :is(th, td) { padding: 5px 3px; } }
-.calculator-detail-content .path-profile { min-width: 0; }
-.calculator-details > [role="status"] { display: block; font-size: .875rem; }
-.calculator-details > [role="status"]:not(:empty) { margin-top: 6px; }
 .link-schematic .threshold-key { flex-wrap: wrap; }
 .link-schematic .protected-key { margin: 0; }
 .calculator-readouts > div { flex-wrap: nowrap; align-items: baseline; }
 .calculator-readouts dt { min-width: 0; flex: 1 1 50%; }
 .calculator-readouts dd { min-width: 0; text-align: right; }
-.calculator-table :is(th, td):first-child { white-space: normal; }
-@media (min-width: 1100px) { .calculator-details { columns: 2; column-gap: 32px; } .calculator-details > * { break-inside: avoid; } .calculator-details > h3 { column-span: all; } }
 
 /* Shared calculator tabs, readout tones, and controls */
 .tab-strip {
@@ -1189,3 +1167,129 @@ tbody tr:hover { background: var(--surface-elevated); }
 
 .field-readonly .input-with-unit:has(b:empty) input { padding-right: 10px; }
 .form-section .toggle { margin-bottom: 10px; }
+
+/* Calculator results and analysis */
+.results-column {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.results-column > * { grid-column: 1; }
+@media (min-width: 1101px) {
+  .results-column {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+  }
+}
+
+.verdict-rows {
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.verdict-rows > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 8px 0;
+}
+.verdict-rows > div + div { border-top: 1px solid var(--hairline); }
+.copy-budget .ghost { width: 100%; }
+.copy-budget [role="status"]:not(:empty) { display: block; margin-top: 6px; font-size: .875rem; }
+
+.analysis-panel {
+  margin-top: 18px;
+  min-width: 0;
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.analysis-panel .tab-strip { margin-top: 12px; }
+.analysis-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 12px;
+}
+.analysis-content :is(h3, p) { margin: 0; }
+.analysis-content button { justify-self: start; }
+.analysis-content .path-profile { min-width: 0; }
+
+.analysis-table-scroll { overflow-x: auto; }
+.analysis-panel table { font-size: .875rem; }
+.analysis-panel :is(th, td) {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--hairline);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.analysis-panel thead th { color: var(--mute); font-size: 10px; text-transform: uppercase; }
+.analysis-panel :is(th, td):first-child { text-align: left; }
+.analysis-panel tbody th {
+  color: var(--body);
+  background: transparent;
+  font-size: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+}
+
+.budget-table td:nth-child(2) { width: 45%; min-width: 80px; }
+.budget-bar-cell { position: relative; }
+.budget-bar-cell :is(.bar-loss, .bar-gain, .bar-level) {
+  position: absolute;
+  top: 50%;
+  height: 6px;
+  transform: translateY(-50%);
+}
+.bar-loss { background: var(--red); }
+.bar-gain { background: var(--green); }
+.bar-level { background: var(--blue); }
+.bar-target { position: absolute; inset-block: 0; border-left: 1px dashed var(--yellow); }
+.loss-list > div:last-child { padding-top: 5px; border-top: 1px solid var(--hairline); font-weight: 700; }
+
+.sensitivity-table td:nth-child(3) { width: 40%; padding-block: 0; }
+.sensitivity-table td > small { display: block; color: var(--mute); }
+.sensitivity-bars { display: grid; grid-template-columns: repeat(2, minmax(36px, 1fr)); }
+.sensitivity-bars > div { display: flex; align-items: center; min-height: 24px; }
+.sensitivity-bars > div:first-child { justify-content: flex-end; }
+.sensitivity-bars > div + div { border-left: 1px solid var(--hairline-strong); }
+.sensitivity-bars span { height: 6px; }
+
+.solve-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr)); gap: 12px; }
+.solve-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.solve-card h3 { color: var(--mute); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.solve-card > strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.clearance-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); grid-column: auto; }
+
+@media (max-width: 640px) {
+  .analysis-panel { padding: 16px; }
+  .analysis-panel :is(th, td) { padding-inline: 4px; }
+  .analysis-panel thead th:first-child { white-space: normal; }
+  .analysis-panel .form-grid.two { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Calculator redesign review fixes: one type scale for labels and readouts */
+.verdict-rows > div > span:first-child { color: var(--mute); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.analysis-panel .calculator-readouts { font-size: 13px; }
+.analysis-content > p, .analysis-content > b { font-size: 13px; }
+.analysis-content > p { color: var(--mute); }
+.form-section > p.muted { margin: -6px 0 12px; font-size: 12px; }
+.analysis-panel thead :is(th, td) { background: var(--surface-elevated); }
+.analysis-panel tbody th { overflow-wrap: normal; word-break: normal; }
+@media (max-width: 640px) {
+  .sensitivity-table :is(th, td):nth-child(3) { display: none; }
+}

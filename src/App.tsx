@@ -9,10 +9,10 @@ import { calculateLink, calculatePlacements, distanceSweep, formatNumber, gainSw
 import { ActivePathNotice, type ProfileSource } from './components/calculator/CalculatorAnalysis';
 import { CalculatorChannel } from './components/calculator/CalculatorChannel';
 import { LimitsSection, ReceiverSection } from './components/calculator/CalculatorInputs';
-import { LinkDetails } from './components/calculator/LinkDetails';
-import { calculatorDetails } from './lib/calculatorExtras';
+import { CalculatorAnalysisPanel } from './components/calculator/CalculatorAnalysisPanel';
+import { calculatorDetails, formatLinearPower, formatLinkBudget } from './lib/calculatorExtras';
 import { normalizeState, validateImport } from './lib/state';
-import { CommitField, Metric, NumberField, StatusBadge, statusTone } from './components/ui';
+import { CommitField, NumberField, ReadoutTile, StatusBadge, statusTone } from './components/ui';
 import { activeLinkDetails, activePair, applyInputEdit, type LinkPin } from './lib/activeLink';
 import { resolveDesiredTxs } from './lib/sensors';
 import { debouncedSave } from './lib/debouncedSave';
@@ -174,6 +174,26 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   const derivedLossNote = Number.isFinite(derivedOtherLossDb) ? derivedOtherLossDb > 0 ? `+ ${formatNumber(derivedOtherLossDb)} dB derived from ${lossSource}` : undefined : 'Derived loss unavailable';
   const setObjective = (linkObjective: LinkObjective) => setState((current) => ({ ...current, linkObjective }));
   const settings = state.calculator ?? DEFAULT_CALCULATOR;
+  const headroom = details.eirpHeadroomDb;
+  const eirpLimitStatus = !settings.eirpLimitEnabled ? undefined
+    : headroom === null || !Number.isFinite(headroom) ? 'Unavailable'
+    : headroom < 0 ? 'Over limit' : headroom > 0 ? 'Under limit' : 'At limit';
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
+  useEffect(() => {
+    if (copyStatus !== 'copied') return;
+    const timeout = window.setTimeout(() => setCopyStatus('idle'), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [copyStatus]);
+
+  const copyBudget = async () => {
+    setCopyStatus('copying');
+    try {
+      await navigator.clipboard.writeText(formatLinkBudget(link.inputs, result, details, state.linkObjective, pkg.version));
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('failed');
+    }
+  };
   const updateSettings = (settings: Partial<CalculatorSettings>) => setState(current => ({ ...current, calculator: { ...(current.calculator ?? DEFAULT_CALCULATOR), ...settings } }));
   const updateNoiseFigure = (value: number) => {
     const rxId = link.pair?.rx.id;
@@ -181,7 +201,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
       ? { ...current, map: { ...current.map, sensors: current.map.sensors.map(sensor => sensor.id === rxId && sensor.role === 'rx' ? { ...sensor, noiseFigureDb: value } : sensor) } }
       : { ...current, calculator: { ...(current.calculator ?? DEFAULT_CALCULATOR), noiseFigureDb: value } });
   };
-  return (
+  return (<>
     <div className="calculator-layout">
       <LinkSchematic state={{ ...state, inputs: link.inputs }} result={result} protectedLimitDbm={details.protectedLimitDbm} />
       <section className="panel inputs-panel">
@@ -201,13 +221,32 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
         <LimitsSection settings={settings} updateSettings={updateSettings} />
       </section>
       <aside className="results-column">
-        <section className={`result-hero result-tone-${statusTone(result.status)}`}><p className="eyebrow">PREDICTED RECEIVED POWER</p><div className="power-value">{formatNumber(result.receivedPowerDbm, 2)} <span>dBm</span></div><p>{link.inputs.txId || 'Transmitter'} → {link.inputs.rxId || 'Receiver'}</p><StatusBadge status={result.status} /><ActivePathNotice pair={link.pair} source={profileSource} /></section>
-        <div className="metric-grid"><Metric label="Link margin" value={formatNumber(result.linkMarginDb)} unit="dB" note="Power above sensitivity" /><Metric label="Interference margin" value={formatNumber(result.interferenceMarginDb)} unit="dB" note="Threshold minus received power" /><Metric label="Free-space path loss" value={formatNumber(result.fsplDb)} unit="dB" /><Metric label="Total system losses" value={formatNumber(result.totalLossDb)} unit="dB" /><Metric label="Wavelength" value={formatNumber(result.wavelengthM, 4)} unit="m" /><Metric label="Received power" value={result.receivedPowerMw < 0.001 ? result.receivedPowerMw.toExponential(3) : formatNumber(result.receivedPowerMw, 6)} unit="mW" /></div>
-        {!elevationKnown && <div className="callout" role="status"><b>Elevation unavailable</b><p>Ground elevation is missing at an antenna or along the path. Open the Link workspace to load it, or switch off Use terrain elevation.</p></div>}<div className="callout"><b>{state.linkObjective === 'desired' ? 'Desired communication mode' : 'Interference avoidance mode'}</b><p>{state.linkObjective === 'desired' ? 'Status is based on receiver sensitivity and the fade-margin target. The interference threshold remains visible for reference but does not penalize a strong intended signal.' : 'Status is based on the interference screening threshold. A positive interference margin means predicted power is below that limit.'}</p></div>
+        <section className={`result-hero result-tone-${statusTone(result.status)}`}><p className="eyebrow">PREDICTED RECEIVED POWER</p><div className="power-value">{formatNumber(result.receivedPowerDbm, 2)} <span>dBm</span></div><p>{link.inputs.txId || 'Transmitter'} → {link.inputs.rxId || 'Receiver'}</p><ActivePathNotice pair={link.pair} source={profileSource} /></section>
+        <div className="verdict-rows">
+          <div><span>Objective</span><StatusBadge status={result.status} /></div>
+          <div><span>Interference</span><StatusBadge status={details.secondaryVerdict} /></div>
+        </div>
+        <div className="metric-grid">
+          <ReadoutTile label="Link margin" value={formatNumber(result.linkMarginDb)} unit="dB" note="Power above sensitivity" />
+          <ReadoutTile label="To protected limit" value={formatNumber(details.protectedHeadroomDb)} unit="dB"
+            note={`${formatNumber(details.thresholdHeadroomDb)} dB to raw threshold`}
+            tone={details.protectedHeadroomDb < 0 ? 'danger' : details.protectedHeadroomDb >= 0 ? 'good' : undefined} />
+          <ReadoutTile label="SNR" value={formatNumber(details.snrDb)} unit="dB" note={`Noise ${formatNumber(details.noiseFloorDbm)} dBm`} />
+          <ReadoutTile label="Boresight EIRP" value={formatNumber(details.eirp.dbm)} unit="dBm"
+            note={eirpLimitStatus ? `${formatNumber(headroom ?? NaN)} dB headroom · ${eirpLimitStatus}` : `${formatLinearPower(details.eirp.w)} W`}
+            tone={eirpLimitStatus === 'Over limit' ? 'danger' : undefined} />
+          <ReadoutTile label="Free-space path loss" value={formatNumber(result.fsplDb)} unit="dB" note={`λ ${formatNumber(result.wavelengthM, 4)} m`} />
+          <ReadoutTile label="Total system losses" value={formatNumber(result.totalLossDb)} unit="dB" note="See the Budget tab" />
+        </div>
+        {!elevationKnown && <div className="callout" role="status"><b>Elevation unavailable</b><p>Ground elevation is missing at an antenna or along the path. Open the Link workspace to load it, or switch off Use terrain elevation.</p></div>}
+        <div className="copy-budget">
+          <button type="button" className="ghost" disabled={copyStatus === 'copying'} onClick={copyBudget}>Copy link budget</button>
+          <span role="status">{copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Clipboard unavailable. Try again with clipboard access enabled.' : ''}</span>
+        </div>
       </aside>
-      <LinkDetails link={link} editInput={editInput} profileSource={profileSource} result={result} details={details} objective={state.linkObjective} eirpLimitEnabled={settings.eirpLimitEnabled} solveState={state} version={pkg.version} applyThreshold={value => editInput('interferenceThresholdDbm', value)} />
     </div>
-  );
+    <CalculatorAnalysisPanel link={link} editInput={editInput} profileSource={profileSource} result={result} details={details} objective={state.linkObjective} eirpLimitStatus={eirpLimitStatus} solveState={state} applyThreshold={value => editInput('interferenceThresholdDbm', value)} />
+  </>);
 }
 
 function LinkSchematic({ state, result, protectedLimitDbm }: { state: AppState; result: ReturnType<typeof calculateLink>; protectedLimitDbm: number }) {
