@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_CALCULATOR, freshDefaultState } from './data/defaults';
 import { calculateLink, calculatePlacements, distanceSweep, formatNumber, gainSweep } from './lib/rf';
-import type { ProfileSource } from './components/calculator/CalculatorAnalysis';
+import { ActivePathNotice, type ProfileSource } from './components/calculator/CalculatorAnalysis';
 import { LinkDetails } from './components/calculator/LinkDetails';
 import { calculatorDetails } from './lib/calculatorExtras';
 import { normalizeState, validateImport } from './lib/state';
@@ -58,7 +58,7 @@ function App() {
   const buildings = useBuildingTiles();
   const withBuildingsOn = buildingsActive(state.map);
   const groundAt = useMemo(() => withBuildings(elevation.groundAt, withBuildingsOn ? buildings.buildingAt : undefined), [elevation.groundAt, buildings.buildingAt, withBuildingsOn]);
-  useEffect(() => { if (withBuildingsOn) buildings.ensurePaths(sensorPaths(state.map.sensors)); }, [state.map.sensors, withBuildingsOn, buildings.ensurePaths]);
+  useEffect(() => { if (withBuildingsOn) buildings.ensurePaths(sensorPaths(state.map.sensors), false); }, [state.map.sensors, withBuildingsOn, buildings.ensurePaths]);
   // The Calculator's active link needs sensor ground heights even when the map is not open.
   useEffect(() => { if (state.map.useTerrainElevation) elevation.ensure(state.map.sensors); }, [state.map.sensors, state.map.useTerrainElevation, elevation.ensure]);
   // Every view reads the active link's inputs: the selected receiver and its strongest desired transmitter.
@@ -189,7 +189,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
         <div className="form-section"><h3>Receiver thresholds</h3><div className="form-grid three"><NumberField label="Receiver sensitivity" value={link.inputs.sensitivityDbm} unit="dBm" onChange={(value) => setInput('sensitivityDbm', value)} /><NumberField label="Interference threshold" value={link.inputs.interferenceThresholdDbm} unit="dBm" onChange={(value) => setInput('interferenceThresholdDbm', value)} /></div></div>
       </section>
       <aside className="results-column">
-        <section className={`result-hero result-tone-${statusTone(result.status)}`}><p className="eyebrow">PREDICTED RECEIVED POWER</p><div className="power-value">{formatNumber(result.receivedPowerDbm, 2)} <span>dBm</span></div><p>{link.inputs.txId || 'Transmitter'} → {link.inputs.rxId || 'Receiver'}</p><StatusBadge status={result.status} /></section>
+        <section className={`result-hero result-tone-${statusTone(result.status)}`}><p className="eyebrow">PREDICTED RECEIVED POWER</p><div className="power-value">{formatNumber(result.receivedPowerDbm, 2)} <span>dBm</span></div><p>{link.inputs.txId || 'Transmitter'} → {link.inputs.rxId || 'Receiver'}</p><StatusBadge status={result.status} /><ActivePathNotice pair={link.pair} source={profileSource} /></section>
         <div className="metric-grid"><Metric label="Link margin" value={formatNumber(result.linkMarginDb)} unit="dB" note="Power above sensitivity" /><Metric label="Interference margin" value={formatNumber(result.interferenceMarginDb)} unit="dB" note="Threshold minus received power" /><Metric label="Free-space path loss" value={formatNumber(result.fsplDb)} unit="dB" /><Metric label="Total system losses" value={formatNumber(result.totalLossDb)} unit="dB" /><Metric label="Wavelength" value={formatNumber(result.wavelengthM, 4)} unit="m" /><Metric label="Received power" value={result.receivedPowerMw < 0.001 ? result.receivedPowerMw.toExponential(3) : formatNumber(result.receivedPowerMw, 6)} unit="mW" /></div>
         {!elevationKnown && <div className="callout" role="status"><b>Elevation unavailable</b><p>Ground elevation is missing at an antenna or along the path. Open the Link workspace to load it, or switch off Use terrain elevation.</p></div>}<div className="callout"><b>{state.linkObjective === 'desired' ? 'Desired communication mode' : 'Interference avoidance mode'}</b><p>{state.linkObjective === 'desired' ? 'Status is based on receiver sensitivity and the fade-margin target. The interference threshold remains visible for reference but does not penalize a strong intended signal.' : 'Status is based on the interference screening threshold. A positive interference margin means predicted power is below that limit.'}</p></div>
       </aside>

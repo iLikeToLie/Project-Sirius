@@ -36,7 +36,7 @@ async function fetchTile(z: number, x: number, y: number): Promise<ElevationTile
  * tiles arrive so consumers recompute; a missing tile reads as unknown ground (null).
  */
 export function useElevationTiles() {
-  const cache = useRef(new Map<string, ElevationTile | 'pending' | 'failed'>());
+  const cache = useRef(new Map<string, ElevationTile | 'pending' | 'missing' | 'failed'>());
   const inFlight = useRef(0);
   const { version, tileArrived } = useTileVersion();
   const [status, setStatus] = useState<ElevationStatus>('idle');
@@ -62,7 +62,7 @@ export function useElevationTiles() {
       .catch((error) => {
         const delay = error instanceof MissingTile ? null : elevationRetryDelayMs(failures + 1);
         if (delay === null) {
-          cache.current.set(key, 'failed');
+          cache.current.set(key, error instanceof MissingTile ? 'missing' : 'failed');
           tileArrived();
           if (!(error instanceof MissingTile)) networkFailures.current.add(key);
           settle();
@@ -74,17 +74,19 @@ export function useElevationTiles() {
       });
   }, [settle, tileArrived]);
 
-  const load = useCallback((tiles: [number, number, number][]) => {
+  const load = useCallback((tiles: [number, number, number][], retryFailed = false) => {
     for (const [z, x, y] of tiles) {
       const key = `${z}/${x}/${y}`;
-      if (cache.current.has(key)) continue;
-      if (!insideDem(z, x, y)) { cache.current.set(key, 'failed'); continue; }
+      const entry = cache.current.get(key);
+      if (entry !== undefined && !(retryFailed && entry === 'failed')) continue;
+      if (!insideDem(z, x, y)) { cache.current.set(key, 'missing'); continue; }
+      if (networkFailures.current.delete(key)) tileArrived();
       cache.current.set(key, 'pending');
       inFlight.current += 1;
       setStatus('loading');
       fetchWithRetry(z, x, y, key, 0);
     }
-  }, [fetchWithRetry]);
+  }, [fetchWithRetry, tileArrived]);
 
   /** Tiles under each point plus the neighbours bilinear sampling may reach across an edge. */
   const ensure = useCallback((points: LatLon[], z = ELEVATION_ZOOM) => {
@@ -99,30 +101,35 @@ export function useElevationTiles() {
   }, [load]);
 
   /** Every tile covering a lat/lon box at zoom z, skipped when it would exceed the request cap. */
-  const ensureBox = useCallback((southWest: LatLon, northEast: LatLon, z: number) => {
+  const ensureBox = useCallback((southWest: LatLon, northEast: LatLon, z: number, retryFailed = false) => {
     const a = tilePixel({ lat: northEast.lat, lon: southWest.lon }, z);
     const b = tilePixel({ lat: southWest.lat, lon: northEast.lon }, z);
     if ((b.x - a.x + 1) * (b.y - a.y + 1) > MAX_TILES_PER_REQUEST) return;
     const tiles: [number, number, number][] = [];
     for (let x = a.x; x <= b.x; x += 1) for (let y = a.y; y <= b.y; y += 1) tiles.push([z, x, y]);
-    load(tiles);
+    load(tiles, retryFailed);
   }, [load]);
+
+  const anySampleTile = useCallback((p: LatLon, matches: (z: number, x: number, y: number) => boolean) => {
+    const z = ELEVATION_ZOOM;
+    const { x, y, px, py } = tilePixel(p, z);
+    // The elevation sampler interpolates between pixel centres across tile boundaries.
+    for (const dx of px < 0.5 ? [-1, 0] : px >= 255.5 ? [0, 1] : [0]) {
+      for (const dy of py < 0.5 ? [-1, 0] : py >= 255.5 ? [0, 1] : [0]) {
+        if (matches(z, x + dx, y + dy)) return true;
+      }
+    }
+    return false;
+  }, []);
 
   // version is a dependency on purpose: a new function identity tells consumers tiles changed.
   const groundAt: GroundAt = useMemo(() => Object.assign(createGroundSampler(lookup, ELEVATION_ZOOM), {
-    isPending: (p: LatLon) => {
-      const z = ELEVATION_ZOOM;
-      const { x, y, px, py } = tilePixel(p, z);
-      // The elevation sampler interpolates between pixel centres across tile boundaries.
-      for (const dx of px < 0.5 ? [-1, 0] : px >= 255.5 ? [0, 1] : [0]) {
-        for (const dy of py < 0.5 ? [-1, 0] : py >= 255.5 ? [0, 1] : [0]) {
-          const entry = cache.current.get(`${z}/${x + dx}/${y + dy}`);
-          if (entry === 'pending' || (entry === undefined && insideDem(z, x + dx, y + dy))) return true;
-        }
-      }
-      return false;
-    },
-  }), [lookup, version]);
+    isPending: (p: LatLon) => anySampleTile(p, (z, x, y) => {
+      const entry = cache.current.get(`${z}/${x}/${y}`);
+      return entry === 'pending' || (entry === undefined && insideDem(z, x, y));
+    }),
+    isFailed: (p: LatLon) => anySampleTile(p, (z, x, y) => cache.current.get(`${z}/${x}/${y}`) === 'failed'),
+  }), [lookup, anySampleTile, version]);
   const samplerAt = useCallback((z: number) => createGroundSampler(lookup, z), [lookup, version]);
 
   return { groundAt, samplerAt, ensure, ensureBox, version, status };

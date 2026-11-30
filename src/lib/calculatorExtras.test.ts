@@ -324,3 +324,19 @@ it('finds the passing avoidance run within elevation coverage', () => {
   if (!edited.ok) throw new Error(edited.reason);
   expect(calculateLink(activeLinkDetails(edited.state, groundAt).inputs, 'avoidance').receivedPowerDbm).toBeLessThanOrEqual(-79);
 });
+
+it.each(['buildings', 'terrain'] as const)('reports terminal %s failures while solving distance', layer => {
+  const state = freshDefaultState();
+  Object.assign(state.map, { propagationModel: 'terrain', buildings: true, useTerrainElevation: true });
+  const { link, result } = detailsFor(state);
+  let failed = true;
+  const groundAt = layer === 'buildings'
+    ? withBuildings(flat, Object.assign(() => 0, { isPathFailed: () => failed, isPathKnown: () => !failed }))
+    : Object.assign(() => 0, { isFailed: () => failed });
+  const bearing = { state, groundAt, pair: link.pair!, objective: 'desired' } as const;
+  const solve = () => solveCalculatorTarget(link.inputs, result, -70, bearing);
+  expect(solve().bearingSolution?.waitingFor).toBe(`${layer} failed`);
+  expect(solve().distanceM).toBeNaN();
+  failed = false;
+  expect(solve().distanceM).toBeGreaterThan(0);
+});

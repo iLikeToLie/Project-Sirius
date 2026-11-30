@@ -17,7 +17,7 @@ export interface BuildingTile { z: number; x: number; y: number; data: Uint8Clam
 /** A loaded tile, 'empty' for one with no buildings (not generated), or undefined while unknown. */
 export type BuildingLookup = (z: number, x: number, y: number) => BuildingTile | 'empty' | undefined;
 /** Building height above ground in metres at a point; 0 where there is none or it is not loaded yet. */
-export type BuildingAt = ((p: LatLon) => number) & { kindAt?: (p: LatLon) => BuildingKind; isKnown?: (p: LatLon) => boolean; isPathKnown?: (a: LatLon, b: LatLon) => boolean };
+export type BuildingAt = ((p: LatLon) => number) & { kindAt?: (p: LatLon) => BuildingKind; isKnown?: (p: LatLon) => boolean; isPathKnown?: (a: LatLon, b: LatLon) => boolean; isPathFailed?: (a: LatLon, b: LatLon) => boolean };
 
 /** Ground sampler that also carries the building heights to stand on it, when buildings are on. */
 export type SurfaceGroundAt = GroundAt & { buildingAt?: BuildingAt };
@@ -80,6 +80,7 @@ export function withBuildings(groundAt: GroundAt, buildingAt: BuildingAt | undef
   const surface: SurfaceGroundAt = (p) => groundAt(p);
   surface.buildingAt = buildingAt;
   surface.isPending = groundAt.isPending;
+  surface.isFailed = groundAt.isFailed;
   return surface;
 }
 

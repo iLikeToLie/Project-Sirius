@@ -11,7 +11,7 @@ const TILE_SIZE = 256;
 export interface ElevationTile { z: number; x: number; y: number; data: Uint8ClampedArray }
 export type TileLookup = (z: number, x: number, y: number) => ElevationTile | undefined;
 /** Ground elevation in metres, or null when it is not known (never a silent zero). */
-export type GroundAt = ((p: LatLon) => number | null) & { isPending?: (p: LatLon) => boolean };
+export type GroundAt = ((p: LatLon) => number | null) & { isPending?: (p: LatLon) => boolean; isFailed?: (p: LatLon) => boolean };
 
 export const decodeTerrarium = (r: number, g: number, b: number) => r * 256 + g + b / 256 - 32768;
 

@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { LinkObjective } from '../../types';
-import type { activeLinkDetails, LinkState } from '../../lib/activeLink';
+import { activeLinkDetails, applyInputEdit, type LinkState } from '../../lib/activeLink';
 import { flatGround } from '../../lib/buildings';
-import { bearingScanLimitM, budgetSteps, calculatorTargetDbm, fresnelClearance, inputSensitivity, limitingClearance, solveCalculatorTarget, verifyBearingDistance, type calculatorDetails } from '../../lib/calculatorExtras';
+import { bearingScanLimitM, budgetSteps, calculatorTargetDbm, fresnelClearance, inputSensitivity, limitingClearance, pathDataIssue, solveCalculatorTarget, verifyBearingDistance, type calculatorDetails } from '../../lib/calculatorExtras';
 import { ELEVATION_ZOOM, type GroundAt } from '../../lib/elevation';
 import { toLatLon, toLocalM, type LatLon } from '../../lib/geo';
-import { formatNumber, type LinkResult } from '../../lib/rf';
+import { calculateLink, formatNumber, type LinkResult } from '../../lib/rf';
 import { CommitField } from '../ui';
 
 const PathProfileChart = lazy(() => import('../map/PathProfileChart').then(module => ({ default: module.PathProfileChart })));
@@ -23,9 +23,65 @@ type Props = {
 export type ProfileSource = {
   groundAt: GroundAt;
   useTerrainElevation: boolean;
-  ensureBuildings?: (segments: [LatLon, LatLon][]) => void;
-  ensureBox: (southWest: LatLon, northEast: LatLon, zoom: number) => void;
+  ensureBuildings?: (segments: [LatLon, LatLon][], retryFailed?: boolean) => void;
+  ensureBox: (southWest: LatLon, northEast: LatLon, zoom: number, retryFailed?: boolean) => void;
 };
+
+type PathIssue = ReturnType<typeof pathDataIssue>;
+
+const pathMessages = {
+  'buildings pending': 'Waiting for building data',
+  'terrain pending': 'Waiting for elevation data',
+  'buildings failed': 'Building data unavailable',
+  'terrain failed': 'Terrain data unavailable',
+};
+
+function requestPath(a: LatLon, b: LatLon, source: Omit<ProfileSource, 'groundAt'>, retry?: PathIssue) {
+  if (!retry || retry === 'buildings failed') source.ensureBuildings?.([[a, b]], Boolean(retry));
+  if (source.useTerrainElevation && (!retry || retry === 'terrain failed')) {
+    const from = toLocalM(a), to = toLocalM(b);
+    const steps = Math.max(1, Math.ceil(Math.hypot(to.xM - from.xM, to.yM - from.yM) / 5_000));
+    const point = (t: number) => ({ lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t });
+    for (let i = 0; i < steps; i++) {
+      const start = point(i / steps), end = point((i + 1) / steps);
+      const pad = 0.0001; // Include neighboring pixels used by bilinear sampling.
+      source.ensureBox(
+        { lat: Math.min(start.lat, end.lat) - pad, lon: Math.min(start.lon, end.lon) - pad },
+        { lat: Math.max(start.lat, end.lat) + pad, lon: Math.max(start.lon, end.lon) + pad },
+        ELEVATION_ZOOM, Boolean(retry),
+      );
+    }
+  }
+}
+
+function usePathRequest(a: LatLon | undefined, b: LatLon | undefined, source: ProfileSource | undefined) {
+  const { ensureBox, ensureBuildings, useTerrainElevation } = source ?? {};
+  const aLat = a?.lat, aLon = a?.lon, bLat = b?.lat, bLon = b?.lon;
+  useEffect(() => {
+    if (!ensureBox || aLat === undefined || aLon === undefined || bLat === undefined || bLon === undefined) return;
+    if (![aLat, aLon, bLat, bLon].every(Number.isFinite)) return;
+    requestPath({ lat: aLat, lon: aLon }, { lat: bLat, lon: bLon }, { ensureBox, ensureBuildings, useTerrainElevation: Boolean(useTerrainElevation) });
+  }, [aLat, aLon, bLat, bLon, ensureBox, ensureBuildings, useTerrainElevation]);
+}
+
+function RetryPath({ issue, tx, rx, source }: { issue: PathIssue; tx?: LatLon; rx?: LatLon; source?: ProfileSource }) {
+  if (!tx || !rx || !source || (issue !== 'buildings failed' && issue !== 'terrain failed')) return null;
+  return <button type="button" className="ghost" onClick={() => requestPath(tx, rx, source, issue)}>Retry</button>;
+}
+
+function activePathIssue(pair: Props['link']['pair'], source?: ProfileSource) {
+  return pair && source ? pathDataIssue(pair.tx, pair.rx, source.groundAt, source.useTerrainElevation) : undefined;
+}
+
+export function ActivePathNotice({ pair, source }: { pair: Props['link']['pair']; source?: ProfileSource }) {
+  usePathRequest(pair?.tx, pair?.rx, source);
+  const issue = activePathIssue(pair, source);
+  if (!issue) return null;
+  const failed = issue === 'buildings failed' || issue === 'terrain failed';
+  return <p className="muted" role="status"><small>{failed ? pathMessages[issue] : 'Path data loading - results may change'}</small>
+    {failed && <> <RetryPath issue={issue} tx={pair?.tx} rx={pair?.rx} source={source} /></>}
+  </p>;
+}
 
 const reading = (value: number, unit: string) => Number.isFinite(value) ? `${formatNumber(value)} ${unit}` : 'Unavailable';
 const signed = (value: number) => `${value > 0 ? '+' : ''}${formatNumber(value)}`;
@@ -44,42 +100,22 @@ function SolveTarget({ link, result, details, objective, editInput, profileSourc
     pair && groundAt ? { state: solveState, groundAt, objective, pair } : undefined,
   ) : null, [open, inputs, result, targetDbm, pair, solveState, groundAt, objective]);
   const limitM = pair ? bearingScanLimitM(link, targetDbm) : NaN;
-  const { ensureBox, ensureBuildings, useTerrainElevation } = profileSource ?? {};
-  const txLat = pair?.tx.lat, txLon = pair?.tx.lon, rxLat = pair?.rx.lat, rxLon = pair?.rx.lon;
-  useEffect(() => {
-    if (!open || txLat === undefined || txLon === undefined || rxLat === undefined || rxLon === undefined || !Number.isFinite(limitM)) return;
-    const rx = { lat: rxLat, lon: rxLon };
-    const from = toLocalM(rx);
-    const tx = toLocalM({ lat: txLat, lon: txLon });
-    const length = Math.hypot(tx.xM - from.xM, tx.yM - from.yM);
-    const ux = length ? (tx.xM - from.xM) / length : -1;
-    const uy = length ? (tx.yM - from.yM) / length : 0;
-    const point = (distance: number) => toLatLon({ xM: from.xM + ux * distance, yM: from.yM + uy * distance });
-    if (useTerrainElevation && ensureBox) {
-      const steps = Math.ceil(limitM / 5_000);
-      for (let i = 0; i < steps; i++) {
-        const a = point(limitM * i / steps);
-        const b = point(limitM * (i + 1) / steps);
-        const pad = 0.0001; // Include neighboring pixels used by bilinear sampling.
-        ensureBox(
-          { lat: Math.min(a.lat, b.lat) - pad, lon: Math.min(a.lon, b.lon) - pad },
-          { lat: Math.max(a.lat, b.lat) + pad, lon: Math.max(a.lon, b.lon) + pad },
-          ELEVATION_ZOOM,
-        );
-      }
-    }
-    ensureBuildings?.([[rx, point(limitM)]]);
-  }, [open, txLat, txLon, rxLat, rxLon, limitM, ensureBox, ensureBuildings, useTerrainElevation]);
+  let scanEnd: LatLon | undefined;
+  if (open && pair && Number.isFinite(limitM)) {
+    const from = toLocalM(pair.rx);
+    const tx = toLocalM(pair.tx);
+    const dx = tx.xM - from.xM, dy = tx.yM - from.yM;
+    const length = Math.hypot(dx, dy);
+    scanEnd = toLatLon({ xM: from.xM + (length ? dx / length : -1) * limitM, yM: from.yM + (length ? dy / length : 0) * limitM });
+  }
+  usePathRequest(pair?.rx, scanEnd, profileSource);
   if (!solution) return null;
   const distanceM = pair && !groundAt ? NaN : solution.distanceM;
   const canApplyDistance = distanceM > 0 && Number.isFinite(distanceM);
   const bearing = solution.bearingSolution;
-  const waitingMessage = (status: ReturnType<typeof verifyBearingDistance> | undefined) => {
-    if (status === 'buildings pending') return 'Waiting for building data';
-    if (status === 'terrain pending') return 'Waiting for elevation data';
-    return undefined;
-  };
-  const unavailable = waitingMessage(bearing?.waitingFor)
+  const pathIssue = activePathIssue(pair, profileSource);
+  const distanceIssue = bearing?.waitingFor;
+  const unavailable = (distanceIssue && pathMessages[distanceIssue])
     ?? (bearing?.hasPassing ? 'No passing separation extends to the coverage limit'
       : bearing?.terrainUnavailable && !Number.isFinite(bearing.verifiedToM) ? 'Terrain data is unavailable along this bearing'
       : pair && bearing ? 'No verified separation along this bearing meets the target' : 'Unavailable');
@@ -89,7 +125,26 @@ function SolveTarget({ link, result, details, objective, editInput, profileSourc
         if (key === 'distanceM' && pair && groundAt) {
           const status = verifyBearingDistance({ state: solveState, groundAt, objective, pair }, targetDbm, value);
           if (status !== 'passing') {
-            setError(waitingMessage(status) ?? 'The solved distance could not be verified against the target.');
+            setError(status in pathMessages ? pathMessages[status as keyof typeof pathMessages] : 'The solved distance could not be verified against the target.');
+            return;
+          }
+        }
+        if (key !== 'distanceM' && pair && groundAt) {
+          const issue = activePathIssue(pair, profileSource);
+          if (issue) {
+            setError(pathMessages[issue]);
+            return;
+          }
+          const pin = { txId: pair.tx.id, rxId: pair.rx.id, scope: 'pair' } as const;
+          const edited = applyInputEdit(solveState, key, value, groundAt, pin);
+          if (!edited.ok) {
+            setError(edited.reason);
+            return;
+          }
+          const candidate = activeLinkDetails(edited.state, groundAt, pin);
+          const power = calculateLink(candidate.inputs, objective).receivedPowerDbm;
+          if (!Number.isFinite(power) || Math.abs(power - targetDbm) > 1e-6) {
+            setError('The solved value could not be verified against the target.');
             return;
           }
         }
@@ -108,13 +163,13 @@ function SolveTarget({ link, result, details, objective, editInput, profileSourc
     {bearing?.coverageLimited && !bearing.waitingFor && Number.isFinite(bearing.verifiedToM) && bearing.verifiedToM < limitM &&
       <p className="muted">Verified out to {reading(bearing.verifiedToM / 1000, 'km')}. Terrain data is unavailable beyond that distance.</p>}
     <dl className="calculator-readouts">
-      <div><dt>{desired ? 'Maximum slant range' : 'Minimum separation'}{pair && ' along this bearing'}</dt><dd>{canApplyDistance ? reading(distanceM, 'm') : unavailable} {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}</dd></div>
-      <div><dt>{desired ? 'Minimum Tx power' : 'Maximum Tx power'} (fixed path losses)</dt><dd>{reading(solution.transmitPowerDbm, 'dBm')} {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power')}</dd></div>
-      <div><dt>Change in combined Tx + Rx gain (fixed path losses)</dt><dd>{Number.isFinite(solution.gainChangeDb) ? `${signed(solution.gainChangeDb)} dB` : 'Unavailable'}</dd></div>
+      <div><dt>{desired ? 'Maximum slant range' : 'Minimum separation'}{pair && ' along this bearing'}</dt><dd>{canApplyDistance ? reading(distanceM, 'm') : unavailable} <RetryPath issue={distanceIssue} tx={pair?.rx} rx={scanEnd} source={profileSource} /> {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}</dd></div>
+      <div><dt>{desired ? 'Minimum Tx power' : 'Maximum Tx power'} (fixed path losses)</dt><dd>{pathIssue ? pathMessages[pathIssue] : reading(solution.transmitPowerDbm, 'dBm')} <RetryPath issue={pathIssue} tx={pair?.tx} rx={pair?.rx} source={profileSource} /> {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power', !pathIssue)}</dd></div>
+      <div><dt>Change in combined Tx + Rx gain (fixed path losses)</dt><dd>{pathIssue ? pathMessages[pathIssue] : Number.isFinite(solution.gainChangeDb) ? `${signed(solution.gainChangeDb)} dB` : 'Unavailable'}</dd></div>
     </dl>
     <div className="calculator-solve-gains">
-      {txGainNote ? <p>Tx gain. {txGainNote}</p> : <div>Tx gain {apply('txGainDbi', inputs.txGainDbi + solution.gainChangeDb, 'gain change to Tx')}</div>}
-      {rxGainNote ? <p>Rx gain. {rxGainNote}</p> : <div>Rx gain {apply('rxGainDbi', inputs.rxGainDbi + solution.gainChangeDb, 'gain change to Rx')}</div>}
+      {txGainNote ? <p>Tx gain. {txGainNote}</p> : <div>Tx gain {apply('txGainDbi', inputs.txGainDbi + solution.gainChangeDb, 'gain change to Tx', !pathIssue)}</div>}
+      {rxGainNote ? <p>Rx gain. {rxGainNote}</p> : <div>Rx gain {apply('rxGainDbi', inputs.rxGainDbi + solution.gainChangeDb, 'gain change to Rx', !pathIssue)}</div>}
     </div>
     {error && <p className="field-error" role="alert">{error}</p>}
   </div>;

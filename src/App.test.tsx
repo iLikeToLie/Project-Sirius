@@ -4,6 +4,7 @@ import App, { CalculatorView } from './App';
 import { freshDefaultState } from './data/defaults';
 import { activeLinkDetails, applyInputEdit } from './lib/activeLink';
 import { newSectorModel } from './lib/antenna';
+import { withBuildings } from './lib/buildings';
 import type { GroundAt } from './lib/elevation';
 import { calculateLink, formatNumber } from './lib/rf';
 import { assessAll } from './lib/interference';
@@ -173,4 +174,20 @@ it.each(['distance', 'gain'])('keeps manual channel rejection and XPD in the %s 
     sweepView.current = 'calculator';
     vi.unstubAllGlobals();
   }
+});
+
+it('marks received power as provisional while the active building path is pending', () => {
+  const state = freshDefaultState();
+  Object.assign(state.map, { propagationModel: 'terrain', buildings: true, useTerrainElevation: false });
+  let ready = false;
+  const groundAt = withBuildings(flat, Object.assign(() => 0, { isPathKnown: () => ready }));
+  const profileSource = { groundAt, useTerrainElevation: false, ensureBox: noop };
+  const render = () => {
+    const link = activeLinkDetails(state, groundAt);
+    return renderToStaticMarkup(<CalculatorView state={state} link={link} result={calculateLink(link.inputs)}
+      profileSource={profileSource} setState={noop} setInput={noop} editInput={noop} />);
+  };
+  expect(render()).toContain('Path data loading - results may change');
+  ready = true;
+  expect(render()).not.toContain('Path data loading - results may change');
 });

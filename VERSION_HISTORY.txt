@@ -715,6 +715,8 @@ Key changes:
   workspace share receiver noise figure; copied budgets preserve small powers.
 - PR #19 follow-up: Verify tile coverage before Apply, report the terrain
   coverage limit, and include rooftop heights in slant-range edits.
+- PR #19 follow-up: flag provisional received power, gate power and gain
+  Apply on active-path data, and offer Retry for failed path tiles.
 - 513 unit tests pass across 41 files. Checked in Chromium at 1440 and
   390 px wide.
 Calculation scope and limitations:

@@ -4,6 +4,7 @@ import { buildingsOf, withBuildings } from './buildings';
 import { activeLinkDetails, applyInputEdit, type LinkState } from './activeLink';
 import { effectiveMarginDb, pairVerdict } from './interference';
 import { DEFAULT_RECEIVER_NOISE_FIGURE_DB, noiseFloorDbm } from './isolation';
+import type { LatLon } from './geo';
 import type { GroundAt } from './elevation';
 import { buildProfile, bullingtonLossDb, fresnelRadiusM } from './propagation';
 import { calculateLink, formatNumber, wavelengthM, type LinkResult } from './rf';
@@ -118,7 +119,31 @@ export function bearingScanLimitM(link: ReturnType<typeof activeLinkDetails>, ta
   return Math.min(50_000, Math.max(1, link.inputs.distanceM, 4 * freeSpaceM));
 }
 
-type CandidateStatus = 'passing' | 'failing' | 'unreachable' | 'terrain unavailable' | 'terrain pending' | 'buildings pending';
+type PathIssue = 'terrain pending' | 'buildings pending' | 'terrain failed' | 'buildings failed';
+type CandidateStatus = 'passing' | 'failing' | 'unreachable' | 'terrain unavailable' | PathIssue;
+
+/** Check the whole path even when a missing sample would stop the propagation profile early. */
+export function pathDataIssue(tx: LatLon, rx: LatLon, groundAt: GroundAt, useTerrainElevation: boolean): PathIssue | undefined {
+  const buildingAt = buildingsOf(groundAt);
+  if (buildingAt?.isPathFailed?.(tx, rx)) return 'buildings failed';
+  let buildingsPending = buildingAt?.isPathKnown?.(tx, rx) === false;
+  let terrainPending = false;
+  let terrainFailed = false;
+  const pointKnown = buildingAt?.isPathKnown ? undefined : buildingAt?.isKnown;
+  if (pointKnown || (useTerrainElevation && (groundAt.isPending || groundAt.isFailed))) {
+    buildProfile(tx, rx, withBuildings(p => {
+      if (pointKnown?.(p) === false) buildingsPending = true;
+      if (useTerrainElevation) {
+        terrainFailed ||= groundAt.isFailed?.(p) === true;
+        terrainPending ||= groundAt.isPending?.(p) === true;
+      }
+      return 0;
+    }, buildingAt ? () => 0 : undefined));
+  }
+  if (terrainFailed) return 'terrain failed';
+  if (buildingsPending) return 'buildings pending';
+  if (terrainPending) return 'terrain pending';
+}
 
 export function verifyBearingDistance({ state, groundAt, objective, pair }: BearingSolve, targetDbm: number, distanceM: number): CandidateStatus {
   const pin = { txId: pair.tx.id, rxId: pair.rx.id, scope: 'pair' } as const;
@@ -126,26 +151,12 @@ export function verifyBearingDistance({ state, groundAt, objective, pair }: Bear
   if (!edited.ok) return 'unreachable';
 
   const tx = edited.state.map.sensors.find(sensor => sensor.id === pair.tx.id)!;
-  const buildingAt = buildingsOf(groundAt);
-  if (buildingAt?.isPathKnown?.(tx, pair.rx) === false) return 'buildings pending';
-
-  let terrainPending = false;
-  let buildingsPending = false;
-  const pointKnown = buildingAt?.isPathKnown ? undefined : buildingAt?.isKnown;
-  const checkedGround = withBuildings(p => {
-    const ground = groundAt(p);
-    if (ground === null && groundAt.isPending?.(p)) terrainPending = true;
-    return ground;
-  }, buildingAt && pointKnown ? p => {
-    if (!pointKnown(p)) buildingsPending = true;
-    return buildingAt(p);
-  } : buildingAt);
-  const candidate = activeLinkDetails(edited.state, checkedGround, pin);
+  const issue = pathDataIssue(tx, pair.rx, groundAt, state.map.useTerrainElevation);
+  if (issue) return issue;
+  const candidate = activeLinkDetails(edited.state, groundAt, pin);
   // With free-space loss, the budget itself only samples the endpoints.
   const pathKnown = !state.map.useTerrainElevation || state.map.propagationModel === 'terrain'
-    || buildProfile(tx, pair.rx, checkedGround) !== null;
-  if (buildingsPending) return 'buildings pending';
-  if (terrainPending) return 'terrain pending';
+    || buildProfile(tx, pair.rx, groundAt) !== null;
   if (!candidate.elevationKnown || !pathKnown) return 'terrain unavailable';
   const power = calculateLink(candidate.inputs, objective).receivedPowerDbm;
   return Number.isFinite(power) && (objective === 'desired' ? power >= targetDbm : power <= targetDbm) ? 'passing' : 'failing';
@@ -162,12 +173,12 @@ function solveBearingDistance(bearing: BearingSolve, targetDbm: number) {
   let boundaryM = NaN;
   let coverageEndM = NaN;
   let hasPassing = false;
-  let waitingFor: 'buildings pending' | 'terrain pending' | undefined;
+  let waitingFor: PathIssue | undefined;
   let terrainUnavailable = false;
   let coverageLimited = false;
   const verify = (distanceM: number) => {
     const status = verifyBearingDistance(bearing, targetDbm, distanceM);
-    if (status === 'buildings pending' || (status === 'terrain pending' && !waitingFor)) waitingFor = status;
+    if (status === 'buildings pending' || status === 'terrain pending' || status === 'buildings failed' || status === 'terrain failed') waitingFor = status;
     if (status === 'terrain unavailable') terrainUnavailable = true;
     return status;
   };
