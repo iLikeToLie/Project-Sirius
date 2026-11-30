@@ -10,13 +10,15 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip,
 
 type End = LatLon & { aglM: number; mount?: 'roof' | 'street' };
 
+const MONO_FONT = { family: '"SFMono-Regular","Cascadia Code","JetBrains Mono",Menlo,Consolas,monospace' };
+
 const CHART_OPTIONS = {
   responsive: true, maintainAspectRatio: false, animation: false, spanGaps: false,
   interaction: { mode: 'index', intersect: false },
-  plugins: { legend: { labels: { color: '#c8cacc', boxWidth: 14, font: { size: 11 } } } },
+  plugins: { legend: { labels: { color: '#8ea0bf', boxWidth: 14, font: { ...MONO_FONT, size: 11 } } } },
   scales: {
-    x: { title: { display: true, text: 'Distance from Tx (km)', color: '#9c9c9d' }, ticks: { color: '#9c9c9d', maxTicksLimit: 8 }, grid: { color: 'rgba(255,255,255,.06)' } },
-    y: { title: { display: true, text: 'Elevation (m)', color: '#9c9c9d' }, ticks: { color: '#9c9c9d' }, grid: { color: 'rgba(255,255,255,.06)' } },
+    x: { title: { display: true, text: 'Distance from Tx (km)', color: '#8ea0bf', font: MONO_FONT }, ticks: { color: '#8ea0bf', font: MONO_FONT, maxTicksLimit: 8 }, grid: { color: 'rgba(39,52,74,.6)' } },
+    y: { title: { display: true, text: 'Elevation (m)', color: '#8ea0bf', font: MONO_FONT }, ticks: { color: '#8ea0bf', font: MONO_FONT }, grid: { color: 'rgba(39,52,74,.6)' } },
   },
 } as const;
 
@@ -39,12 +41,12 @@ export const PathProfileChart = memo(function PathProfileChart({ tx, rx, groundA
     return {
       labels: Array.from(d, (x) => (x / 1000).toFixed(2)),
       datasets: [
-        { label: 'Ground + Earth bulge', data: Array.from(terrainM), borderColor: '#b08968', backgroundColor: 'rgba(176, 137, 104, .28)', fill: 'origin', pointRadius: 0, borderWidth: 1.5 },
-        ...(buildingM ? [{ label: 'Buildings', data: Array.from(groundM), borderColor: '#8f9bb3', backgroundColor: 'rgba(143, 155, 179, .45)', fill: '-1', pointRadius: 0, borderWidth: 1, stepped: true }] : []),
-        { label: 'Ground', data: Array.from(terrainM, (g, i) => g - earthBulgeM(d[i], length - d[i])), borderColor: '#7c6a58', borderDash: [3, 3], fill: false, pointRadius: 0, borderWidth: 1 },
-        { label: 'Direct ray', data: ray, borderColor: '#59d499', fill: false, pointRadius: 0, borderWidth: 2 },
-        { label: '60% Fresnel zone', data: ray.map((y, i) => y - f1[i]), borderColor: '#5aa9ff', borderDash: [5, 4], fill: false, pointRadius: 0, borderWidth: 1.5 },
-        { label: 'Worst obstruction', data: Array.from(groundM, (g, i) => point(g, i)), borderColor: '#ff6161', backgroundColor: '#ff6161', showLine: false, pointRadius: 6, fill: false },
+        { label: 'Ground + Earth bulge', data: Array.from(terrainM), borderColor: '#ffb347', backgroundColor: 'rgba(255,179,71,.14)', fill: 'origin', pointRadius: 0, borderWidth: 1.5 },
+        ...(buildingM ? [{ label: 'Buildings', data: Array.from(groundM), borderColor: '#8ea0bf', backgroundColor: 'rgba(142,160,191,.35)', fill: '-1', pointRadius: 0, borderWidth: 1, stepped: true }] : []),
+        { label: 'Ground', data: Array.from(terrainM, (g, i) => g - earthBulgeM(d[i], length - d[i])), borderColor: 'rgba(255,179,71,.5)', borderDash: [3, 3], fill: false, pointRadius: 0, borderWidth: 1 },
+        { label: 'Direct ray', data: ray, borderColor: '#34d399', fill: false, pointRadius: 0, borderWidth: 2 },
+        { label: '60% Fresnel zone', data: ray.map((y, i) => y - f1[i]), borderColor: '#72b7ff', borderDash: [5, 4], fill: false, pointRadius: 0, borderWidth: 1.5 },
+        { label: 'Worst obstruction', data: Array.from(groundM, (g, i) => point(g, i)), borderColor: '#ff6b6b', backgroundColor: '#ff6b6b', showLine: false, pointRadius: 6, fill: false },
       ],
     };
   }, [tx.lat, tx.lon, tx.aglM, tx.mount, rx.lat, rx.lon, rx.aglM, rx.mount, groundAt, frequencyGhz]);

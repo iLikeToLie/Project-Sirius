@@ -29,8 +29,36 @@ export function NumberField({ label, value, unit, onChange, min, step = 'any', h
   );
 }
 
-export function Metric({ label, value, unit, note }: { label: string; value: string; unit: string; note?: string }) {
-  return <div className="metric"><span>{label}</span><strong>{value} <small>{unit}</small></strong>{note && <p>{note}</p>}</div>;
+type MetricProps = { label: string; value: string; unit: string; note?: string };
+
+export function Metric(props: MetricProps) {
+  return <ReadoutTile {...props} />;
+}
+
+export function ReadoutTile({ label, value, unit, note, tone }: MetricProps & {
+  tone?: 'good' | 'warning' | 'danger' | 'safe';
+}) {
+  return (
+    <div className={tone ? `metric metric-tone-${tone}` : 'metric'}>
+      <span>{label}</span>
+      <strong>{value} <small>{unit}</small></strong>
+      {note && <p>{note}</p>}
+    </div>
+  );
+}
+
+export function Toggle({ label, checked, onChange, disabled }: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="toggle">
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <span>{label}</span>
+    </label>
+  );
 }
 
 /** A numeric field that validates and commits on Enter or blur, so partial typing never moves anything. */

@@ -198,7 +198,7 @@ function BudgetWaterfall({ link, result, details, objective }: Props) {
             const start = index ? x(steps[index - 1].levelDbm) : end;
             return <g key={label}>
               {index > 0 && <path d={`M ${start} ${y - 17} V ${y}`} stroke="currentColor" opacity=".45" />}
-              {changeDb !== null && <path d={`M ${start} ${y} H ${end}`} stroke={changeDb < 0 ? '#e8a35d' : '#59d499'} strokeWidth="5" />}
+              {changeDb !== null && <path d={`M ${start} ${y} H ${end}`} stroke={changeDb < 0 ? 'var(--red)' : 'var(--green)'} strokeWidth="5" />}
               <circle cx={end} cy={y} r="3" fill="currentColor" />
               <text x={end < 24 ? end + 6 : end - 6} y={y - 3} textAnchor={end < 24 ? 'start' : 'end'} fill="currentColor" fontSize="9">{index + 1}</text>
             </g>;

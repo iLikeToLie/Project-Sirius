@@ -1086,3 +1086,94 @@ tbody tr:hover { background: var(--surface-elevated); }
 .calculator-readouts dd { min-width: 0; text-align: right; }
 .calculator-table :is(th, td):first-child { white-space: normal; }
 @media (min-width: 1100px) { .calculator-details { columns: 2; column-gap: 32px; } .calculator-details > * { break-inside: avoid; } .calculator-details > h3 { column-span: all; } }
+
+/* Shared calculator tabs, readout tones, and controls */
+.tab-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--canvas);
+}
+.tab-strip button {
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mute);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.tab-strip button:hover { color: var(--ink); background: var(--surface-elevated); }
+.tab-strip button[aria-selected="true"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface-elevated) 90%, var(--blue));
+  border-color: var(--hairline-strong);
+}
+.tab-strip button:focus-visible,
+.toggle input:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+
+.metric-tone-good > strong { color: var(--green); }
+.metric-tone-warning > strong { color: var(--yellow); }
+.metric-tone-danger > strong { color: var(--red); }
+.metric-tone-safe > strong { color: var(--blue); }
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--body);
+  cursor: pointer;
+}
+.toggle input {
+  appearance: none;
+  display: grid;
+  align-items: center;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  background: var(--canvas);
+  cursor: inherit;
+}
+.toggle input::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--mute);
+}
+.toggle input:checked { border-color: var(--blue); background: var(--surface-elevated); }
+.toggle input:checked::before { transform: translateX(14px); background: var(--blue); }
+.toggle:has(input:disabled) { opacity: .5; cursor: default; }
+
+.calculator-layout select:not(.field select) {
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--surface-elevated);
+  outline: none;
+}
+.calculator-layout select:not(.field select):hover { border-color: var(--hairline-strong); }
+.calculator-layout select:not(.field select):focus {
+  border-color: var(--yellow);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--yellow) 12%, transparent);
+}
+
+@media (max-width: 640px) {
+  .tab-strip { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+  .tab-strip button { flex-shrink: 0; }
+}
