@@ -13,17 +13,18 @@ export function statusTone(status: ScreeningStatus): 'good' | 'safe' | 'warning'
   return 'danger';
 }
 
-export function NumberField({ label, value, unit, onChange, min, step = 'any', help }: {
-  label: string; value: number; unit: string; onChange: (value: number) => void; min?: number; step?: number | 'any'; help?: string;
+export function NumberField({ label, value, unit, onChange, min, step = 'any', help, readOnly }: {
+  label: string; value: number; unit: string; onChange: (value: number) => void | string; min?: number; step?: number | 'any'; help?: string; readOnly?: boolean;
 }) {
+  const [error, setError] = useState('');
   return (
     <label className="field">
       <span>{label}</span>
       <div className="input-with-unit">
-        <input type="number" value={Number.isFinite(value) ? value : ''} min={min} step={step} onChange={(event) => onChange(event.target.value === '' ? NaN : Number(event.target.value))} />
+        <input type="number" value={Number.isFinite(value) ? value : ''} min={min} step={step} readOnly={readOnly} aria-invalid={!readOnly && error ? true : undefined} onChange={(event) => setError(onChange(event.target.value === '' ? NaN : Number(event.target.value)) ?? '')} />
         <b>{unit}</b>
       </div>
-      {help && <small>{help}</small>}
+      {!readOnly && error ? <small className="field-error" role="alert">{error}</small> : help && <small>{help}</small>}
     </label>
   );
 }

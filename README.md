@@ -31,7 +31,7 @@ A browser-based RF link-budget and interference-screening tool using the Friis f
 
 The objective toggle changes status interpretation only; it does not change the Friis power calculation. The web version intentionally does **not** include the Version 4 antenna-pattern and off-axis-gain model.
 
-The Calculator tab keeps its existing single-link calculations and statuses, without the workspace protection margin. Placement terrain fields use reciprocal paths computed from the receiver side, an approximation. Frequency isolation uses rectangular in-band overlap plus ACR or mask rejection outside overlap; it does not model transmitter spectral leakage. XPD is a fixed input (15 dB by default), not a prediction of polarization isolation along a real path.
+The Calculator evaluates one Tx-to-Rx link. Its operating frequency comes from the active transmitter, which defaults to the shared setting and can have a sensor-specific override. For the active pair, the vertical pattern loss uses both antenna elevations. The Calculator shows manual Other loss separately from map-derived losses and uses both in the link budget. Placement terrain fields use reciprocal paths computed from the receiver side, an approximation. Frequency isolation uses rectangular in-band overlap plus ACR or mask rejection outside overlap; it does not model transmitter spectral leakage. XPD is a fixed input (15 dB by default), not a prediction of polarization isolation along a real path.
 
 ## Run locally
 

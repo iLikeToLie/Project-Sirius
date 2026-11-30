@@ -96,3 +96,18 @@ Items recorded from review of the live site (web 1.6.0). Not yet implemented.
 - **Decisions (8 Nov, hub D6–D8):** class-default heights for footprints with none; per-sensor mount, roof by default; buildings off by default.
 - **Built (8 Nov):** merged to `main` as PR #12; see VERSION_HISTORY web 1.10.0. UI fixes followed in PR #13 (9 Nov).
 - **Open:** join HDB Property Information (`max_floor_lvl`) from data.gov.sg to cover HDB blocks built after 2019 (the NUS model is from 2019; data.gov.sg is blocked from cloud sessions). Multi-edge diffraction for urban paths. A light-theme check of the footprint layer.
+
+## 10. Single-link Calculator improvements — open
+
+- **Decision (30 Nov):** keep improving the Calculator for one Tx and one Rx. Aggregation, matrices, placement layers and desired-transmitter sets stay in the Link workspace.
+- **Work items:**
+  - [ ] 10a. Protection margin and Marginal interference status.
+  - [ ] 10b. Loss breakdown that names the active Tx and Rx.
+  - [ ] 10c. Copy the link budget.
+  - [ ] 10d. Solve for range, power or gain.
+  - [ ] 10e. Noise floor and SNR.
+  - [ ] 10f. EIRP and power units.
+  - [ ] 10g. Link budget waterfall.
+  - [ ] 10h. Fresnel clearance and path profile.
+  - [ ] 10i. Per-input sensitivity.
+  - [ ] 10j. Channel and polarization inputs.

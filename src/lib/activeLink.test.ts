@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_STATE } from '../data/defaults';
 import type { MapScenario, Sensor, SensorRole } from '../types';
 import { activeElevationKnown, activeInputs, activePair, applyInputEdit, zoneReceiver, type LinkState } from './activeLink';
+import { newSectorModel } from './antenna';
+import { calculateLink } from './rf';
 import type { GroundAt } from './elevation';
 import { offsetLatLon, SG_REFERENCE, toLocalM } from './geo';
 import { addSensor, createSensor, evaluatePairs, receiverSummary } from './sensors';
@@ -123,6 +125,22 @@ describe('active link', () => {
     expect(activeElevationKnown(s, () => null)).toBe(false);
     expect(activeElevationKnown(s, () => 12)).toBe(true);
     expect(activeElevationKnown({ ...s, map: { ...s.map, useTerrainElevation: false } }, () => null)).toBe(true);
+  });
+
+  it('matches pair evaluation for a downtilted sector at unequal antenna elevations', () => {
+    const model = { ...newSectorModel([]), verticalBeamwidthDeg: 8 };
+    const tx = { ...T1, aglM: 20, antenna: { ...T1.antenna, modelId: model.id, azimuthDeg: 90, downtiltDeg: 12 } };
+    const m = map([tx, R1], { selectedId: R1.id, antennaModels: [model], useTerrainElevation: true });
+    const ground: GroundAt = p => p.lon === tx.lon ? 80 : 0;
+    const [pair] = evaluatePairs(m, DEFAULT_STATE.inputs, ground);
+    expect(calculateLink(activeInputs(state(m), ground), 'desired').receivedPowerDbm).toBeCloseTo(pair.result.receivedPowerDbm, 10);
+  });
+
+  it('reports missing terrain between known endpoints but allows free-space results', () => {
+    const m = map([T1, R1], { selectedId: R1.id, useTerrainElevation: true, propagationModel: 'terrain' });
+    const gap: GroundAt = p => p.lon > T1.lon && p.lon < R1.lon ? null : 0;
+    expect(activeElevationKnown(state(m), gap)).toBe(false);
+    expect(activeElevationKnown(state({ ...m, propagationModel: 'free-space' }), gap)).toBe(true);
   });
 
   it('falls back to the stored inputs without a pair', () => {

@@ -3,7 +3,7 @@ import type { GroundAt } from './elevation';
 import { toLatLon, toLocalM } from './geo';
 import { solveTxAlongBearing } from './linkGeometry';
 import { applyAimTracking, findModel, OMNI_MODEL_ID } from './antenna';
-import { evaluatePairs, groundOf, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
+import { evaluatePairs, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
 
 /** The part of the app state the active link reads and writes. */
 export interface LinkState { inputs: LinkInputs; map: MapScenario }
@@ -65,18 +65,33 @@ export function zoneReceiver(map: MapScenario, txId: string, groundAt: GroundAt)
   return any ? { rx: any, reason: 'nearest' } : null;
 }
 
-export function activeInputs(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null): LinkInputs {
-  const pair = activePair(state.map, groundAt, state.inputs, pin);
-  if (!pair) return state.inputs;
-  const { inputs } = pairLinkInputs(state.map, state.inputs, pair.tx, pair.rx, separationM(pair.tx, pair.rx, groundAt, state.map.useTerrainElevation));
-  return { ...inputs, otherLossDb: inputs.otherLossDb + pairPropagation(state.map, pair.tx, pair.rx, inputs.frequencyGhz, groundAt).lossDb };
+function modelGainNote(map: MapScenario, sensor: Sensor): string | undefined {
+  const model = sensor.antenna.modelId === OMNI_MODEL_ID ? undefined : findModel(map, sensor.antenna.modelId);
+  return model ? `Set by antenna model ${model.name}. Edit the model to change its gain.` : undefined;
 }
 
-/** False when terrain is on and either end of the active link has no ground elevation yet. */
+export function activeLinkDetails(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null) {
+  const { map, inputs: shared } = state;
+  const pair = activePair(map, groundAt, shared, pin);
+  const manualOtherLossDb = shared.otherLossDb;
+  if (!pair) return { inputs: shared, elevationKnown: true, manualOtherLossDb, derivedOtherLossDb: 0, txGainNote: undefined, rxGainNote: undefined };
+  const { tx, rx } = pair;
+  const distanceM = separationM(tx, rx, groundAt, map.useTerrainElevation);
+  const { inputs, rejectionDb, polarizationDb, pattern } = pairLinkInputs(map, shared, tx, rx, distanceM, { elevationsM: pairElevationsM(tx, rx, groundAt, map.useTerrainElevation) });
+  const propagation = pairPropagation(map, tx, rx, inputs.frequencyGhz, groundAt);
+  inputs.otherLossDb += propagation.lossDb;
+  const elevationKnown = [tx, rx].every(s => groundOf(s, groundAt, map.useTerrainElevation) !== null) && Number.isFinite(propagation.lossDb);
+  const derivedOtherLossDb = rejectionDb + polarizationDb + pattern.totalDb + propagation.lossDb;
+  return { inputs, elevationKnown, manualOtherLossDb, derivedOtherLossDb, txGainNote: modelGainNote(map, tx), rxGainNote: modelGainNote(map, rx) };
+}
+
+export function activeInputs(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null): LinkInputs {
+  return activeLinkDetails(state, groundAt, pin).inputs;
+}
+
+/** False when endpoint or path-profile elevation is unavailable for the active link. */
 export function activeElevationKnown(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null): boolean {
-  const pair = activePair(state.map, groundAt, state.inputs, pin);
-  if (!pair) return true;
-  return [pair.tx, pair.rx].every((s) => groundOf(s, groundAt, state.map.useTerrainElevation) !== null);
+  return activeLinkDetails(state, groundAt, pin).elevationKnown;
 }
 
 /** Calculator keys that belong to a sensor of the active pair (inverse of pairInputs). */
@@ -121,8 +136,7 @@ export function applyInputEdit<S extends LinkState, K extends keyof LinkInputs>(
   if (!field) return { ok: true, state: { ...state, inputs: { ...state.inputs, [key]: value } } };
   const [role, sensorKey] = field;
   const owner = pair[role];
-  if (sensorKey === 'gainDbi' && owner.antenna.modelId !== OMNI_MODEL_ID && findModel(state.map, owner.antenna.modelId)) {
-    return { ok: false, reason: `${owner.name}'s gain comes from its antenna model; edit the model instead.` };
-  }
+  const gainNote = sensorKey === 'gainDbi' ? modelGainNote(state.map, owner) : undefined;
+  if (gainNote) return { ok: false, reason: gainNote };
   return { ok: true, state: { ...state, map: replaceSensor(state.map, { ...pair[role], [sensorKey]: value }) } };
 }

@@ -1,6 +1,6 @@
 # Handoff — Friis RF calculator / Link workspace
 
-Last updated 23 November 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
+Last updated 30 November 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
 
 ## Where things stand
 
@@ -10,6 +10,10 @@ Last updated 23 November 2026. Everything needed to continue this work on anothe
 | Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). |
 | Branch to work from | **`main`** (head `4200fed`, 23 November, merge of PR #18; `package.json` 1.13.0). Feature branches `feature/interference-avoidance` and `claude/dreamy-bell-a3obkr` are merged. |
 | Tests | 475 unit tests across 38 files on `main` (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
+
+### Recent work (30 November 2026)
+
+On `claude/epic-franklin-vhndjg`, Calculator pattern loss now uses the active pair's real antenna elevations, matching Link workspace pair evaluation and the Link budget drawer. Model-owned gain fields are read-only and name the antenna model. Other loss shows the editable manual value and a separate map-derived amount, both included in the budget. The elevation callout covers missing interior terrain samples as well as endpoints.
 
 ### Release history (newest first)
 
@@ -87,13 +91,13 @@ Last updated 23 November 2026. Everything needed to continue this work on anothe
 - **Shared settings:** sensors default to the shared operating frequency; web 1.9.0 permits per-sensor overrides and bandwidths.
 - **Interference (2 Nov):** default aggregation applies to avoidance receivers only; default protection margin is 3 dB with receiver overrides. Desired links require 10 dB C/I by default. Both receiver rejection models retain values when toggled; XPD is a fixed adjustable input (15 dB default).
 - **Directional antennas (16 Nov, hub D10 and chat):** the antenna library lives in its own Antennas tab. The model owns the gain; pointing (azimuth, downtilt, Aim at) is per sensor, on the map card and in the tab. The vertical pattern and downtilt are included, with a "Rotate antenna" fix suggestion, aim tracking and drag to rotate on the map.
-- **Calculator scope:** `src/lib/rf.ts` is unchanged from `main`. The Calculator retains raw single-link statuses without a protection margin; its version chips and guide still say 1.8.0. Earlier branch work changed pair-pin integration in `src/App.tsx`; Task 15 leaves that file untouched. The package and release documentation identify the workspace release as 1.9.0.
+- **Calculator calculation and version:** the Version 3 workbook default calculation in `src/lib/rf.ts` is preserved. The Calculator uses single-link statuses and reads the app version from `package.json` for its version chips and Guide.
 - **Map:** a terrain map of **Singapore**, not satellite, using MapLibre + OneMap Grey (Plain terrain is an option). Layout **B**: full-bleed map with floating cards, desktop-first.
 - **Zones:** range zones use the **linked receiver's** settings.
 - **Terrain:** terrain should **block links** (frequency-dependent), with a **radial coverage map** like `Reference Images/`.
 - **Buildings (1.10.0):** class-default heights where none is known (drawn fainter), per-sensor mount (roof by default), Buildings off by default (decisions D6–D8, 8 Nov). Data from Overture Maps and the NUS HDB model.
 - **Elevation source:** **ALOS AW3D30 v4** tiles `N001E103` and `N001E104`. Publishing the derived tiles is fine (`public/dem/` is committed).
-- **Calculator merge:** the Link workspace will eventually absorb **all Calculator functionality**. Don't optimise the Calculator tab further.
+- **Calculator scope (30 Nov, reverses the earlier merge plan):** the Calculator stays and is being improved, but remains a single Tx -> single Rx tool; multi-Tx/multi-Rx work (aggregation, matrices, placement layers, desired-transmitter sets) stays in the Link workspace.
 - **Floating cards** must be smaller. The **link objective** and the **frequency-scaled transmit animation** must be retained.
 
 ## Calls made by the assistant (user may revisit)
@@ -143,6 +147,8 @@ Last updated 23 November 2026. Everything needed to continue this work on anothe
 - Fixed in 1.11.0 (branch): elevation tiles now retry after network errors; the zone ground grid is memoised; the drawer no longer covers the sensor list; favicon added; nav buttons keep labels at every width.
 
 ## Open items
+
+- **Calculator (pending)** includes protection margin and Marginal interference status, loss breakdown with the active pair named, copy link budget, solve for range, power or gain, noise floor and SNR, EIRP and power units, budget waterfall, Fresnel clearance and path profile, per-input sensitivity, and channel and polarization inputs. See item 10 in `docs/BACKLOG.md`.
 
 - **Old URL redirect:** create a public repo `iLikeToLie/friis-rf-calculator` with a redirect page to `/Project-Sirius/` (keep path and hash) and enable Pages. **First** run `git remote set-url origin https://github.com/iLikeToLie/Project-Sirius.git` in every clone, because creating that repo ends GitHub's forwarding of the old repo URL. This step was blocked by a permission prompt and is not done.
 - **Backlog:** item 1 (label-free street basemap, Protomaps or a OneMap style) is open; item 5 (drawer Rx meter) is done in 1.11.0. Item 8 (directional antennas) is done and merged (web 1.12.0). See `docs/BACKLOG.md`.
