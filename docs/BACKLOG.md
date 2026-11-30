@@ -111,3 +111,9 @@ Items recorded from review of the live site (web 1.6.0). Not yet implemented.
   - [x] 10h. Fresnel clearance and path profile.
   - [x] 10i. Per-input sensitivity.
   - [x] 10j. Channel and polarization inputs.
+
+## 11. Calculator redesign — built (web 1.15.0, not yet merged)
+
+- **Decision (30 Nov):** direction B from the concept (https://claude.ai/artifact/Nr1zJqmJn4Sq3L6jHjQ6Sr): inputs move into Model inputs, a sticky results rail shows both verdicts, and a tabbed Analysis panel remembers its tab, with a scrolling tab strip on phones. Plan: `docs/superpowers/plans/2026-11-30-calculator-redesign.md`.
+- **Possible follow-up:** direction C, the Live link view drawn as the budget waterfall.
+
