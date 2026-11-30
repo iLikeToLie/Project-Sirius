@@ -1,4 +1,4 @@
-import { DEFAULT_TERRAIN, freshDefaultState, mapForPlacements, workspaceForDistance } from '../data/defaults';
+import { DEFAULT_CALCULATOR, DEFAULT_TERRAIN, freshDefaultState, mapForPlacements, workspaceForDistance } from '../data/defaults';
 import type { AntennaModel, AntennaPlacement, AppState, LinkInputs, LinkWorkspace, MapScenario, Sensor, TerrainSettings } from '../types';
 import { antennaElevationM, isValidPlacement } from './linkGeometry';
 import { defaultSensorAntenna, isAntennaModel, isSensorAntenna, MAX_ANTENNA_MODELS, newSectorModel, normAzimuth, OMNI_MODEL_ID } from './antenna';
@@ -116,6 +116,10 @@ function readSensor(value: unknown, models: AntennaModel[]): Sensor | undefined 
   if (value.acrDb !== undefined && (!isFiniteNumber(value.acrDb) || value.acrDb < 0)) return undefined;
   if (value.rejectionMask !== undefined && !isRejectionMask(value.rejectionMask)) return undefined;
   sensor.frequencyGhz = value.frequencyGhz as Sensor['frequencyGhz'] ?? 'default';
+  if (value.noiseFigureDb !== undefined) {
+    if (!isFiniteNumber(value.noiseFigureDb) || value.noiseFigureDb < 0) return undefined;
+    sensor.noiseFigureDb = value.noiseFigureDb;
+  }
   sensor.bandwidthMhz = value.bandwidthMhz as number ?? 20;
   sensor.acrDb = value.acrDb as number ?? 30;
   if (value.polarization !== undefined && !['V', 'H', 'RHCP', 'LHCP'].includes(value.polarization as string)) return undefined;
@@ -184,8 +188,16 @@ export function normalizeState(saved?: unknown): AppState {
   const s = saved as Partial<AppState> & { workspace?: unknown };
   const inputs = { ...defaults.inputs, ...s.inputs };
   const map = 'map' in s ? readMap(s.map) ?? defaults.map : migrateWorkspace(readWorkspace(s.workspace, inputs.distanceM), inputs);
+  const c: Record<string, unknown> = isRecord(saved.calculator) ? saved.calculator : {};
   return {
-    schemaVersion: 9,
+    schemaVersion: 10,
+    calculator: {
+      protectionMarginDb: isFiniteNumber(c.protectionMarginDb) && c.protectionMarginDb >= 0 ? c.protectionMarginDb : DEFAULT_CALCULATOR.protectionMarginDb,
+      bandwidthMhz: isFiniteNumber(c.bandwidthMhz) && c.bandwidthMhz > 0 ? c.bandwidthMhz : DEFAULT_CALCULATOR.bandwidthMhz,
+      noiseFigureDb: isFiniteNumber(c.noiseFigureDb) && c.noiseFigureDb >= 0 ? c.noiseFigureDb : DEFAULT_CALCULATOR.noiseFigureDb,
+      eirpLimitEnabled: typeof c.eirpLimitEnabled === 'boolean' ? c.eirpLimitEnabled : DEFAULT_CALCULATOR.eirpLimitEnabled,
+      eirpLimitDbm: isFiniteNumber(c.eirpLimitDbm) ? c.eirpLimitDbm : DEFAULT_CALCULATOR.eirpLimitDbm,
+    },
     linkObjective: s.linkObjective === 'avoidance' ? 'avoidance' : 'desired',
     inputs,
     distanceSweep: { ...defaults.distanceSweep, ...s.distanceSweep },

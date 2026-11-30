@@ -13,9 +13,9 @@ const model = (): AntennaModel => ({ ...newSectorModel([]), kind: 'custom', fron
 const pattern = () => resolveAntenna({ antennaModels: [model()] }, { ...freshDefaultState().map.sensors[0],
   antenna: { modelId: 'ant-1', azimuthDeg: 0, downtiltDeg: 5, aimAtId: null } });
 
-it('upgrades schema 8 unchanged and round-trips schema 9, retaining sorted inactive cuts', () => {
+it('upgrades schema 8 unchanged and round-trips schema 10, retaining sorted inactive cuts', () => {
   const state = freshDefaultState();
-  expect(state.schemaVersion).toBe(9);
+  expect(state.schemaVersion).toBe(10);
   expect(normalizeState({ ...state, schemaVersion: 8 })).toEqual(state);
   state.map.antennaModels = [model()];
   state.map.sensors[0].antenna.modelId = 'ant-1';

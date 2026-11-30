@@ -1,7 +1,7 @@
 import { defaultSensorAntenna } from '../lib/antenna';
 import { offsetLatLon, SG_REFERENCE } from '../lib/geo';
 import { defaultRejectionMask } from '../lib/isolation';
-import type { AppState, LinkInputs, LinkWorkspace, MapScenario, PlacementScenario, TerrainSettings } from '../types';
+import type { AppState, CalculatorSettings, LinkInputs, LinkWorkspace, MapScenario, PlacementScenario, TerrainSettings } from '../types';
 
 const placementRows: Omit<PlacementScenario, 'id'>[] = [
   { name: 'Rooftop direct LOS', distanceM: 250, txGainDbi: 14, rxGainDbi: 15, txLossDb: 1.2, rxLossDb: 0.8, polarizationLossDb: 0.2, obstructionLossDb: 0.5, otherLossDb: 0.3 },
@@ -90,8 +90,13 @@ const DEFAULT_INPUTS: LinkInputs = {
 
 const defaultPlacements = workspaceForDistance(500);
 
+export const DEFAULT_CALCULATOR: CalculatorSettings = {
+  protectionMarginDb: 3, bandwidthMhz: 20, noiseFigureDb: 6, eirpLimitEnabled: false, eirpLimitDbm: 30,
+};
+
 export const DEFAULT_STATE: AppState = {
-  schemaVersion: 9,
+  schemaVersion: 10,
+  calculator: DEFAULT_CALCULATOR,
   linkObjective: 'desired',
   inputs: DEFAULT_INPUTS,
   distanceSweep: { minDistanceM: 10, maxDistanceM: 2000, stepM: 10 },

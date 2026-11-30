@@ -42,7 +42,7 @@ describe('scenario state', () => {
   });
   it('returns defaults when nothing is saved', () => {
     expect(normalizeState()).toEqual(DEFAULT_STATE);
-    expect(DEFAULT_STATE.schemaVersion).toBe(9);
+    expect(DEFAULT_STATE.schemaVersion).toBe(10);
     expect(DEFAULT_STATE.map.sensors.map((s) => s.role)).toEqual(['tx', 'rx']);
     expect(DEFAULT_STATE.map.useTerrainElevation).toBe(true);
   });
@@ -75,7 +75,7 @@ describe('scenario state', () => {
   it('migrates a 1.4.0 workspace without changing its result', () => {
     const workspace: LinkWorkspace = { tx: { xM: 300, yM: 400, aglM: 12 }, rx: { xM: 0, yM: 0, aglM: 10 }, terrain: { ...DEFAULT_TERRAIN, enabled: true } };
     const state = normalizeState(v2(workspace) as unknown as Partial<AppState>);
-    expect(state.schemaVersion).toBe(9);
+    expect(state.schemaVersion).toBe(10);
     expect(state.map.sensors).toHaveLength(2);
     expect(state.map.useTerrainElevation).toBe(false);
     expect(activeInputs(state, unknownGround).distanceM).toBeCloseTo(separation3dM(workspace), 6);
@@ -134,7 +134,7 @@ describe('schema 6 interference settings', () => {
       delete sensor.requiredCiDb;
     }
     const next = validateImport(old)!;
-    expect(next.schemaVersion).toBe(9);
+    expect(next.schemaVersion).toBe(10);
     expect(next.map.protectionMarginDb).toBe(3);
     expect(next.map.aggregateInterference).toBe('objective');
     for (const sensor of next.map.sensors) {
@@ -152,7 +152,7 @@ describe('schema 6 interference settings', () => {
     raw.map.sensors[1].requiredCiDb = 0;
     for (const mode of ['objective', 'always', 'never']) {
       raw.map.aggregateInterference = mode;
-      expect(validateImport(raw)).toEqual({ ...raw, schemaVersion: 9 });
+      expect(validateImport(raw)).toEqual({ ...raw, schemaVersion: 10 });
     }
   });
 
@@ -201,7 +201,7 @@ describe('antenna library (schema 8)', () => {
     delete old.map.antennaModels;
     for (const s of old.map.sensors) delete s.antenna;
     const next = normalizeState(old);
-    expect(next.schemaVersion).toBe(9);
+    expect(next.schemaVersion).toBe(10);
     expect(next.map.antennaModels).toEqual([]);
     for (const s of next.map.sensors) expect(s.antenna).toEqual({ modelId: 'omni', azimuthDeg: 0, downtiltDeg: 0, aimAtId: null });
   });
@@ -259,5 +259,27 @@ describe('antenna library (schema 8)', () => {
     expect(normalizeState(state).map.sensors[1].antenna).toEqual({ modelId: 'omni', azimuthDeg: 0, downtiltDeg: 0, aimAtId: null });
     b.antenna = { kind: 'sector', azimuthDeg: 10, beamwidthDeg: 0, frontToBackDb: 30 };
     expect(validateImport(state)).toBeNull();
+  });
+});
+
+describe('schema 10 Calculator settings', () => {
+  it('defaults a schema 9 import without changing the active inputs', () => {
+    const { calculator, ...state } = freshDefaultState();
+    const imported = validateImport({ ...state, schemaVersion: 9 })!;
+    expect(imported.calculator).toEqual(calculator);
+    expect(activeInputs(imported, unknownGround)).toEqual(activeInputs(state, unknownGround));
+  });
+
+  it('round-trips settings and optional receiver noise figure', () => {
+    const state = freshDefaultState();
+    state.calculator = { protectionMarginDb: 0, bandwidthMhz: 0.5, noiseFigureDb: 0, eirpLimitEnabled: true, eirpLimitDbm: -5 };
+    state.map.sensors.find(s => s.role === 'rx')!.noiseFigureDb = 0;
+    expect(validateImport(JSON.parse(JSON.stringify(state)))).toEqual(state);
+  });
+
+  it('defaults malformed Calculator settings independently', () => {
+    const state = freshDefaultState();
+    const raw = { ...state, calculator: { protectionMarginDb: -1, bandwidthMhz: 0, noiseFigureDb: '6', eirpLimitEnabled: 'false', eirpLimitDbm: 25 } };
+    expect(validateImport(raw)?.calculator).toEqual({ ...state.calculator, eirpLimitDbm: 25 });
   });
 });

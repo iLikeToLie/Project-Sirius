@@ -1057,3 +1057,20 @@ tbody tr:hover { background: var(--surface-elevated); }
 @media (max-width: 520px) {
   .antenna-editor.form-grid.two { grid-template-columns: minmax(0, 1fr); }
 }
+
+.calculator-details { grid-column: 1 / -1; padding: 16px; min-width: 0; overflow-wrap: anywhere; }
+.calculator-details h3 { margin: 0 0 8px; }
+.calculator-details details { border-top: 1px solid var(--hairline); }
+.calculator-details summary { cursor: pointer; padding: 10px 0; font-weight: 650; }
+.calculator-detail-content { display: grid; gap: 8px; padding-bottom: 10px; }
+.calculator-detail-content p { margin: 0; }
+.calculator-detail-content button { justify-self: start; }
+.calculator-readouts { display: grid; gap: 5px; margin: 0; }
+.calculator-readouts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; }
+.calculator-readouts dt { color: var(--mute); }
+.calculator-readouts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.calculator-verdict, .calculator-limit-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.calculator-details > [role="status"] { display: block; font-size: .875rem; }
+.calculator-details > [role="status"]:not(:empty) { margin-top: 6px; }
+.link-schematic .threshold-key { flex-wrap: wrap; }
+.link-schematic .protected-key { margin: 0; }

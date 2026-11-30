@@ -101,12 +101,12 @@ Items recorded from review of the live site (web 1.6.0). Not yet implemented.
 
 - **Decision (30 Nov):** keep improving the Calculator for one Tx and one Rx. Aggregation, matrices, placement layers and desired-transmitter sets stay in the Link workspace.
 - **Work items:**
-  - [ ] 10a. Protection margin and Marginal interference status.
-  - [ ] 10b. Loss breakdown that names the active Tx and Rx.
-  - [ ] 10c. Copy the link budget.
+  - [x] 10a. Protection margin and Marginal interference status. (built on `claude/epic-franklin-vhndjg`)
+  - [x] 10b. Loss breakdown that names the active Tx and Rx. (built on `claude/epic-franklin-vhndjg`)
+  - [x] 10c. Copy the link budget. (built on `claude/epic-franklin-vhndjg`)
   - [ ] 10d. Solve for range, power or gain.
-  - [ ] 10e. Noise floor and SNR.
-  - [ ] 10f. EIRP and power units.
+  - [x] 10e. Noise floor and SNR. (built on `claude/epic-franklin-vhndjg`)
+  - [x] 10f. EIRP and power units. (built on `claude/epic-franklin-vhndjg`)
   - [ ] 10g. Link budget waterfall.
   - [ ] 10h. Fresnel clearance and path profile.
   - [ ] 10i. Per-input sensitivity.

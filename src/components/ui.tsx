@@ -34,19 +34,20 @@ export function Metric({ label, value, unit, note }: { label: string; value: str
 }
 
 /** A numeric field that validates and commits on Enter or blur, so partial typing never moves anything. */
-export function CommitField({ label, value, unit, onCommit, help, disabled, ariaLabel }: {
-  label: string; value: number; unit: string; onCommit: (value: number) => string | undefined; help?: string; disabled?: boolean; ariaLabel?: string;
+export function CommitField({ label, value, unit, onCommit, help, disabled, ariaLabel, preservePrecision }: {
+  label: string; value: number; unit: string; onCommit: (value: number) => string | undefined; help?: string; disabled?: boolean; ariaLabel?: string; preservePrecision?: boolean;
 }) {
   const [text, setText] = useState(String(value));
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!editing) setText(Number.isFinite(value) ? String(Number(value.toFixed(2))) : ''); }, [value, editing]);
+  const displayValue = Number.isFinite(value) ? String(preservePrecision ? value : Number(value.toFixed(2))) : '';
+  useEffect(() => { if (!editing) setText(displayValue); }, [displayValue, editing]);
   const commit = () => {
     setEditing(false);
     const parsed = text.trim() === '' ? NaN : Number(text);
     const message = Number.isFinite(parsed) ? onCommit(parsed) : 'Enter a number.';
     setError(message ?? '');
-    if (message) setText(String(Number(value.toFixed(2))));
+    if (message) setText(displayValue);
   };
   return (
     <label className="field">

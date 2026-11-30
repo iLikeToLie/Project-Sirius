@@ -2,7 +2,7 @@ import type { LinkInputs, MapScenario, Sensor } from '../types';
 import type { GroundAt } from './elevation';
 import { toLatLon, toLocalM } from './geo';
 import { solveTxAlongBearing } from './linkGeometry';
-import { applyAimTracking, findModel, OMNI_MODEL_ID } from './antenna';
+import { applyAimTracking, findModel, OMNI_MODEL_ID, ZERO_PATTERN_LOSS } from './antenna';
 import { evaluatePairs, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
 
 /** The part of the app state the active link reads and writes. */
@@ -74,7 +74,7 @@ export function activeLinkDetails(state: LinkState, groundAt: GroundAt, pin: Lin
   const { map, inputs: shared } = state;
   const pair = activePair(map, groundAt, shared, pin);
   const manualOtherLossDb = shared.otherLossDb;
-  if (!pair) return { inputs: shared, elevationKnown: true, manualOtherLossDb, derivedOtherLossDb: 0, txGainNote: undefined, rxGainNote: undefined };
+  if (!pair) return { inputs: shared, elevationKnown: true, manualOtherLossDb, derivedOtherLossDb: 0, pair, propagationLossDb: 0, rejectionDb: 0, polarizationDb: 0, pattern: ZERO_PATTERN_LOSS, txGainNote: undefined, rxGainNote: undefined };
   const { tx, rx } = pair;
   const distanceM = separationM(tx, rx, groundAt, map.useTerrainElevation);
   const { inputs, rejectionDb, polarizationDb, pattern } = pairLinkInputs(map, shared, tx, rx, distanceM, { elevationsM: pairElevationsM(tx, rx, groundAt, map.useTerrainElevation) });
@@ -82,7 +82,7 @@ export function activeLinkDetails(state: LinkState, groundAt: GroundAt, pin: Lin
   inputs.otherLossDb += propagation.lossDb;
   const elevationKnown = [tx, rx].every(s => groundOf(s, groundAt, map.useTerrainElevation) !== null) && Number.isFinite(propagation.lossDb);
   const derivedOtherLossDb = rejectionDb + polarizationDb + pattern.totalDb + propagation.lossDb;
-  return { inputs, elevationKnown, manualOtherLossDb, derivedOtherLossDb, txGainNote: modelGainNote(map, tx), rxGainNote: modelGainNote(map, rx) };
+  return { inputs, elevationKnown, manualOtherLossDb, derivedOtherLossDb, pair, propagationLossDb: propagation.lossDb, rejectionDb, polarizationDb, pattern, txGainNote: modelGainNote(map, tx), rxGainNote: modelGainNote(map, rx) };
 }
 
 export function activeInputs(state: LinkState, groundAt: GroundAt, pin: LinkPin | null = null): LinkInputs {

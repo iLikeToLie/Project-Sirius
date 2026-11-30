@@ -58,3 +58,37 @@ describe('Calculator fields', () => {
     expect(html).toContain('Elevation unavailable');
   });
 });
+
+describe('Calculator link details', () => {
+  it('renders linked protection, a named breakdown and advanced readouts', () => {
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    tx.name = 'Named transmitter';
+    rx.name = 'Named receiver';
+    rx.interferenceThresholdDbm = -72;
+    rx.protectionMarginDb = 4;
+    rx.bandwidthMhz = 12;
+    rx.noiseFigureDb = 5;
+    const html = renderCalculator(state);
+    expect(html).toContain('meter-marker protected-marker');
+    expect(html).toContain('Protected limit -76.00 dBm');
+    expect(html).toContain('<b>Named transmitter → Named receiver</b>');
+    expect(html).toContain('Diffraction (propagation)');
+    expect(html).toContain('Receiver bandwidth</dt><dd>12.00 MHz');
+    expect(html).toContain('Receiver noise figure</dt><dd>5.00 dB');
+    expect(html).toContain('Boresight EIRP');
+    expect(html).toContain('Copy link budget');
+  });
+
+  it('offers editable manual defaults and hides map-derived loss rows', () => {
+    const state = freshDefaultState();
+    state.map.sensors = [];
+    const html = renderCalculator(state);
+    expect(html).toContain('Protection margin</span>');
+    expect(html).toContain('Rx bandwidth</span>');
+    expect(html).toContain('Rx noise figure</span>');
+    expect(html).toContain('Apply threshold');
+    expect(html).toContain('Check EIRP limit');
+    expect(html).not.toContain('Diffraction (propagation)');
+  });
+});
