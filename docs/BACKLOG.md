@@ -97,7 +97,7 @@ Items recorded from review of the live site (web 1.6.0). Not yet implemented.
 - **Built (8 Nov):** merged to `main` as PR #12; see VERSION_HISTORY web 1.10.0. UI fixes followed in PR #13 (9 Nov).
 - **Open:** join HDB Property Information (`max_floor_lvl`) from data.gov.sg to cover HDB blocks built after 2019 (the NUS model is from 2019; data.gov.sg is blocked from cloud sessions). Multi-edge diffraction for urban paths. A light-theme check of the footprint layer.
 
-## 10. Single-link Calculator improvements — browser verification pending
+## 10. Single-link Calculator improvements — done (web 1.14.0, PR #19)
 
 - **Decision (30 Nov):** keep improving the Calculator for one Tx and one Rx. Aggregation, matrices, placement layers and desired-transmitter sets stay in the Link workspace.
 - **Work items:**
@@ -111,3 +111,9 @@ Items recorded from review of the live site (web 1.6.0). Not yet implemented.
   - [x] 10h. Fresnel clearance and path profile.
   - [x] 10i. Per-input sensitivity.
   - [x] 10j. Channel and polarization inputs.
+
+## 11. Calculator redesign — built (web 1.15.0, not yet merged)
+
+- **Decision (30 Nov):** direction B from the concept (https://claude.ai/artifact/Nr1zJqmJn4Sq3L6jHjQ6Sr): inputs move into Model inputs, a sticky results rail shows both verdicts, and a tabbed Analysis panel remembers its tab, with a scrolling tab strip on phones. Plan: `docs/superpowers/plans/2026-11-30-calculator-redesign.md`.
+- **Possible follow-up:** direction C, the Live link view drawn as the budget waterfall.
+

@@ -39,7 +39,7 @@ describe('Calculator fields', () => {
     const html = renderCalculator(state);
     const label = role === 'tx' ? 'Tx' : 'Rx';
     expect(html).toMatch(new RegExp(`${label} antenna gain</span><div[^>]*><input[^>]*readOnly`, 'i'));
-    expect(html.match(/readonly/gi)).toHaveLength(1);
+    expect(html.match(/<input\b[^>]*\btype="number"[^>]*\breadOnly=""/gi)).toHaveLength(1);
     if (!edit.ok) expect(html).toContain(edit.reason);
   });
 
@@ -86,7 +86,7 @@ describe('Calculator link details', () => {
     expect(html).toContain('Protected limit -76.00 dBm');
     expect(html).toContain('<b>Named transmitter → Named receiver</b>');
     expect(html).toContain('Diffraction (propagation)');
-    expect(html).toContain('Receiver bandwidth</dt><dd>12.00 MHz');
+    expect(html).toMatch(/class="field field-readonly"><span>Receiver bandwidth<\/span><div class="input-with-unit"><input type="text" readOnly="" value="12\.00"\/><b>MHz<\/b>/);
     expect(html).toMatch(/Rx noise figure<\/span><div[^>]*><input[^>]*value="5"/);
     expect(html).toContain('Boresight EIRP');
     expect(html).toContain('Copy link budget');
@@ -102,18 +102,27 @@ describe('Calculator link details', () => {
     state.calculator!.channel!.enabled = true;
     const html = renderCalculator(state);
     expect(html).toContain('Set in the Link workspace');
-    expect(html).toContain('Tx centre</dt><dd>2450 MHz');
-    expect(html).toContain('Rx centre</dt><dd>5800 MHz');
-    expect(html).toContain('Rejection model</dt><dd>Stepped mask');
-    expect(html).toContain('XPD</dt><dd>19 dB');
+    expect(html).toMatch(/class="field field-readonly"><span>Tx centre<\/span><div class="input-with-unit"><input type="text" readOnly="" value="2450"\/><b>MHz<\/b>/);
+    expect(html).toMatch(/class="field field-readonly"><span>Rx centre<\/span><div class="input-with-unit"><input type="text" readOnly="" value="5800"\/><b>MHz<\/b>/);
+    expect(html).toMatch(/class="field field-readonly"><span>Rejection model<\/span><div class="input-with-unit"><input type="text" readOnly="" value="Stepped mask"\/><b><\/b>/);
+    expect(html).toMatch(/class="field field-readonly"><span>XPD<\/span><div class="input-with-unit"><input type="text" readOnly="" value="19"\/><b>dB<\/b>/);
     expect(html).not.toContain('Apply channel and polarization losses');
+  });
+
+  it('renders linked mask steps as text with both units', () => {
+    const state = freshDefaultState();
+    state.map.rejectionModel = 'mask';
+    const html = renderCalculator(state);
+    for (const [index, value] of ['20 MHz → 30 dB', '40 MHz → 45 dB', '60 MHz → 60 dB'].entries()) {
+      expect(html).toMatch(new RegExp(`Mask step ${index + 1}</span><[^>]+>${value}<`));
+    }
   });
 
   it('opens manual channel settings with operating-frequency defaults and the selected mask editor', () => {
     const state = freshDefaultState();
     state.map.sensors = [];
     const disabled = renderCalculator(state);
-    expect(disabled).toContain('<summary>Channel and polarization</summary>');
+    expect(disabled).toContain('<h3>Channel and polarization</h3>');
     expect(disabled).not.toContain('Tx centre</span>');
     Object.assign(state.calculator!.channel!, { enabled: true, rejectionModel: 'mask' });
     const enabled = renderCalculator(state);
@@ -190,4 +199,37 @@ it('marks received power as provisional while the active building path is pendin
   expect(render()).toContain('Path data loading - results may change');
   ready = true;
   expect(render()).not.toContain('Path data loading - results may change');
+});
+
+describe('Calculator Analysis', () => {
+  it('renders all five tab panels with only Budget visible by default', () => {
+    const html = renderCalculator(freshDefaultState());
+    const panels = html.match(/<div role="tabpanel"[^>]*>/g) ?? [];
+    expect(panels).toHaveLength(5);
+    for (const id of ['budget', 'solve', 'clearance', 'sensitivity', 'power']) {
+      const panel = panels.find(tag => tag.includes(`id="calculator-analysis-panel-${id}"`));
+      expect(panel).toBeDefined();
+      expect(panel?.includes('hidden=""')).toBe(id !== 'budget');
+    }
+  });
+
+  it('explains the partial budget when terrain data is missing', () => {
+    const state = freshDefaultState();
+    state.map.useTerrainElevation = true;
+    state.map.propagationModel = 'terrain';
+    const html = renderCalculator(state, () => null);
+    expect(html).toContain('id="calculator-analysis-heading">Link budget</h2>');
+    expect(html).toContain('The waterfall requires a complete link budget.');
+    expect(html).toContain('aria-label="Partial link budget steps"');
+    expect(html).not.toContain('class="bar-target"');
+  });
+
+  it('keeps zero-change budget rows in the markup with the hidden attribute', () => {
+    const html = renderCalculator(freshDefaultState());
+    const table = html.match(/<table class="budget-table"[^>]*>[\s\S]*?<\/table>/)?.[0] ?? '';
+    const zeroRows = (table.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g) ?? [])
+      .filter(row => /<td>0\.00<\/td><td>[^<]+<\/td><\/tr>$/.test(row));
+    expect(zeroRows.length).toBeGreaterThan(0);
+    for (const row of zeroRows) expect(row).toMatch(/^<tr\b[^>]* hidden=""/);
+  });
 });
