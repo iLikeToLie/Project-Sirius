@@ -926,16 +926,19 @@ describe('workspace coverage worker', () => {
     expect(renderToStaticMarkup(render())).not.toMatch(/Coverage failed|Refining coverage…/);
   });
 
-  it('hides the previous Terrain Range until a result arrives for the moved Tx', () => {
+  it('keeps the reprojected Terrain Range on screen while the moved Tx refines', () => {
     const { map, flush, tx, activeWorkers } = setup();
     const [worker] = activeWorkers();
     worker.complete();
-    expect(map().zones).not.toBeNull();
+    const before = map().zones;
+    expect(before).not.toBeNull();
     map().onDrag(tx.id, offsetLatLon(tx, 100, 0));
-    expect(map().zones).toBeNull();
+    // The last result follows the transmitter (by design) until the new one arrives.
+    expect(map().zones).not.toBeNull();
     flush();
     worker.complete();
     expect(map().zones).not.toBeNull();
+    expect(map().zones).not.toBe(before);
   });
 
   it('recovers on the next coverage request after a worker fails with a queued edit', () => {
@@ -954,8 +957,6 @@ describe('workspace coverage worker', () => {
     flush();
     const replacement = activeWorkers()[1];
     expect(replacement.postMessage).toHaveBeenCalledWith(expect.objectContaining({ tx: expect.objectContaining(latest) }));
-    failed.complete();
-    expect(map().zones).toBeNull();
     replacement.complete();
     expect(map().zones).not.toBeNull();
   });

@@ -326,8 +326,8 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
     ? multi.result && multiRequest && multi.resultKey === multiRequest.key
       ? coverageLayer === 'placement' ? placement ? placementZones(placement, multiRequest.request.raster, multi.result, bands, overEirpLimit) : null
         : referenceRx ? interferenceZones(liveMap, referenceRx, multiRequest.request.raster, multi.result, bands) : null : null
-    : terrain ? coverage.result && coverage.resultKey === coverageKey && coverageRequest && zoneRequest ? coverageZones(coverage.result, coverageRequest, zoneRequest.request.ground, bands) : null : free.result,
-  [coverageLayer, placement, multi.result, multi.resultKey, multiRequest, referenceRx, liveMap, terrain, coverage.result, coverage.resultKey, coverageKey, coverageRequest, zoneRequest, free.result, bands, overEirpLimit]), sameZoneResult);
+    : terrain ? coverage.result && coverageRequest && zoneRequest ? coverageZones(coverage.result, coverageRequest, zoneRequest.request.ground, bands) : null : free.result,
+  [coverageLayer, placement, multi.result, multi.resultKey, multiRequest, referenceRx, liveMap, terrain, coverage.result, coverageRequest, zoneRequest, free.result, bands, overEirpLimit]), sameZoneResult);
   const { refining, failed, retry } = coverageLayer !== 'range' ? multi : terrain ? coverage : free;
   const objective = coverageLayer === 'interference' ? 'avoidance' : zone ? effectiveObjective(liveMap, zone.rx) : map.defaultObjective;
   // Rings are free-space reference ranges, so they would mislead once terrain diffraction is on.
