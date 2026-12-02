@@ -72,8 +72,9 @@ function useFieldWorker<T extends ZoneResult | CoverageResult | MultiFieldResult
     });
     return () => cancelAnimationFrame(frame);
   }, [key, attempt]);
+  const visible = failed && completed?.key !== key ? null : completed;
   return {
-    result: completed?.value ?? null, resultKey: completed?.key, refining,
+    result: visible?.value ?? null, resultKey: visible?.key, refining,
     failed: failed && request !== null, retry: () => setAttempt(value => value + 1),
   };
 }

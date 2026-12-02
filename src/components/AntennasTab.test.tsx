@@ -171,6 +171,14 @@ describe('tilt toward the Aim at target', () => {
 
   const tiltButton = (html: string) => html.match(/<button[^>]*>Tilt toward target<\/button>/)?.[0];
 
+  const expectDisabledTilt = (html: string, reason: string) => {
+    const button = tiltButton(html);
+    expect(button).toContain('disabled');
+    const descriptionId = button?.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(descriptionId).toBeDefined();
+    expect(html).toContain(`${button}<p class="field-note" id="${descriptionId}">${reason}.</p>`);
+  };
+
   it('offers the same one-shot positive downtilt in both views for a lower target', () => {
     const { map, tx, rx, surfaces } = setup();
     const groundAt = withBuildings(p => p.lon === tx.lon ? 15 : 10, () => 10);
@@ -198,19 +206,13 @@ describe('tilt toward the Aim at target', () => {
     ['Building height failed to load', withBuildings(flat, Object.assign(() => 0, { isPathFailed: () => true }))],
   ] as const)('disables both actions when %s', (reason, groundAt) => {
     const { surfaces } = setup();
-    for (const html of surfaces(groundAt)) {
-      expect(tiltButton(html)).toContain('disabled');
-      expect(tiltButton(html)).toContain(reason);
-    }
+    for (const html of surfaces(groundAt)) expectDisabledTilt(html, reason);
   });
 
   it('disables the action for coincident endpoints', () => {
     const { tx, rx, surfaces } = setup();
     Object.assign(rx, { lat: tx.lat, lon: tx.lon });
-    for (const html of surfaces(flat)) {
-      expect(tiltButton(html)).toContain('disabled');
-      expect(tiltButton(html)).toContain('same position');
-    }
+    for (const html of surfaces(flat)) expectDisabledTilt(html, 'Antennas are at the same position');
   });
 
   it('hides the action without an Aim at target', () => {

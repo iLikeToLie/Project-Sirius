@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { elevationDeg, isDowntiltDeg, MAX_DOWNTILT_DEG, MIN_DOWNTILT_DEG } from '../lib/antenna';
 import { buildingsOf } from '../lib/buildings';
 import type { GroundAt } from '../lib/elevation';
@@ -26,10 +27,14 @@ function heightIssue(sensor: Sensor, groundAt: GroundAt, useTerrain: boolean) {
 export function TiltTowardTarget({ sensor, target, groundAt, useTerrain, onTilt }: {
   sensor: Sensor; target: Sensor; groundAt: GroundAt; useTerrain: boolean; onTilt: (value: number) => void;
 }) {
+  const issueId = useId();
   const horizontalM = horizontalDistanceM(sensor, target);
   const issue = horizontalM === 0 ? 'Antennas are at the same position'
     : heightIssue(sensor, groundAt, useTerrain) ?? heightIssue(target, groundAt, useTerrain);
-  if (issue) return <button type="button" className="ghost" disabled title={`${issue}.`}>Tilt toward target</button>;
+  if (issue) return <div>
+    <button type="button" className="ghost" disabled aria-describedby={issueId} title={`${issue}.`}>Tilt toward target</button>
+    <p className="field-note" id={issueId}>{issue}.</p>
+  </div>;
 
   const { tx, rx } = pairElevationsM(sensor, target, groundAt, useTerrain);
   const rounded = Math.round(-elevationDeg(tx, rx, horizontalM) * 10) / 10;

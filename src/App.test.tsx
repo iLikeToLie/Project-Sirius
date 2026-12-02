@@ -638,8 +638,14 @@ describe('numeric input commits', () => {
     };
     const clickTilt = (tree: ReactNode) => {
       const control = findElement<ComponentProps<typeof TiltTowardTarget>>(tree, (child) => child.type === TiltTowardTarget)!;
-      const button = findElement<ComponentProps<'button'>>(TiltTowardTarget(control.props), (child) => child.type === 'button')!;
-      button.props.onClick!({} as never);
+      let onClick: ComponentProps<'button'>['onClick'];
+      function Probe() {
+        const button = findElement<ComponentProps<'button'>>(TiltTowardTarget(control.props), (child) => child.type === 'button')!;
+        onClick = button.props.onClick;
+        return null;
+      }
+      renderToStaticMarkup(<Probe />);
+      onClick!({} as never);
     };
     clickTilt(row());
     clickTilt(card());
