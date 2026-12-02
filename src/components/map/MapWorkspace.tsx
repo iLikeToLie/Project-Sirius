@@ -317,7 +317,8 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
   useEffect(() => ensureBuildingsFor(multiRequest?.request.rayBuildings), [multiRequest?.request.rayBuildings]);
   const multi = useMultiFieldWorker(multiRequest?.request ?? null, multiRequest?.key ?? coverageLayer);
   const free = useZoneWorker(coverageLayer === 'range' && !terrain ? zoneRequest?.request ?? null : null, `${coverageLayer}|${terrain}|${zoneRequest?.key}`);
-  const coverage = useCoverageWorker(coverageLayer === 'range' ? coverageRequest : null, `${coverageLayer}|${terrain}|${zoneRequest?.key}`);
+  const coverageKey = `${coverageLayer}|${terrain}|${zoneRequest?.key}|${coverageRequest?.radials}`;
+  const coverage = useCoverageWorker(coverageLayer === 'range' ? coverageRequest : null, coverageKey);
   // Band edges are only drawn without the gradient; skip tracing them otherwise.
   const bands = coverageLayer === 'placement' || coverageStyle !== 'gradient';
   // Reclassifying after a rename or a threshold edit often paints the same map; keep the old result then so the map is not repainted.
@@ -325,9 +326,9 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
     ? multi.result && multiRequest && multi.resultKey === multiRequest.key
       ? coverageLayer === 'placement' ? placement ? placementZones(placement, multiRequest.request.raster, multi.result, bands, overEirpLimit) : null
         : referenceRx ? interferenceZones(liveMap, referenceRx, multiRequest.request.raster, multi.result, bands) : null : null
-    : terrain ? coverage.result && coverageRequest && zoneRequest ? coverageZones(coverage.result, coverageRequest, zoneRequest.request.ground, bands) : null : free.result,
-  [coverageLayer, placement, multi.result, multi.resultKey, multiRequest, referenceRx, liveMap, terrain, coverage.result, coverageRequest, zoneRequest, free.result, bands, overEirpLimit]), sameZoneResult);
-  const refining = coverageLayer !== 'range' ? multi.refining : terrain ? coverage.refining : free.refining;
+    : terrain ? coverage.result && coverage.resultKey === coverageKey && coverageRequest && zoneRequest ? coverageZones(coverage.result, coverageRequest, zoneRequest.request.ground, bands) : null : free.result,
+  [coverageLayer, placement, multi.result, multi.resultKey, multiRequest, referenceRx, liveMap, terrain, coverage.result, coverage.resultKey, coverageKey, coverageRequest, zoneRequest, free.result, bands, overEirpLimit]), sameZoneResult);
+  const { refining, failed, retry } = coverageLayer !== 'range' ? multi : terrain ? coverage : free;
   const objective = coverageLayer === 'interference' ? 'avoidance' : zone ? effectiveObjective(liveMap, zone.rx) : map.defaultObjective;
   // Rings are free-space reference ranges, so they would mislead once terrain diffraction is on.
   // Keyed on the ranges rather than the whole request, so panning does not rebuild the ring labels.
@@ -463,6 +464,10 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
         {withBuildingsOn && buildings.status === 'offline' && <span className="map-notice" role="status">Some building tiles failed to load: those buildings are missing.</span>}
         {withBuildingsOn && buildings.status === 'loading' && <span className="refining" role="status">Loading buildings…</span>}
         {refining && <span className="refining" role="status">Refining coverage…</span>}
+        {failed && <div className="tool-group">
+          <span className="map-notice" role="status">Coverage failed</span>
+          <button type="button" className="tool" onClick={retry}>Retry</button>
+        </div>}
       </div>
 
       <CoverageLegend objective={objective} showAll={showAll} onShowAll={setShowAll} terrain={terrain} range={zones?.range} coverageStyle={coverageStyle} onCoverageStyle={setCoverageStyle} coverageLayer={coverageLayer} onCoverageLayer={setCoverageLayer} referenceName={referenceRx?.name} aggregate={referenceRx ? usesAggregate(liveMap, referenceRx) : false} placementName={selected?.role === 'tx' ? selected.name : undefined} eirpOverageDb={eirpOverageDb} sharedLossDb={sharedManualLossDb(state.inputs)} onOpenLinkSettings={openLinkSettings} victimNames={placement?.victims.map(v => v.rx.name)} servedNames={placement?.served.map(s => s.rx.name)} />

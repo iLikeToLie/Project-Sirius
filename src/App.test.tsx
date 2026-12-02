@@ -8,6 +8,7 @@ import { freshDefaultState } from './data/defaults';
 import { activeLinkDetails, applyInputEdit, type LinkPin } from './lib/activeLink';
 import { newSectorModel } from './lib/antenna';
 import { withBuildings } from './lib/buildings';
+import { computeCoverage } from './lib/coverage';
 import type { GroundAt } from './lib/elevation';
 import { offsetLatLon } from './lib/geo';
 import { calculateLink, formatNumber } from './lib/rf';
@@ -32,6 +33,7 @@ import { TiltTowardTarget } from './components/TiltTowardTarget';
 import { evaluatePairs } from './lib/sensors';
 import type { AppState } from './types';
 import SweepChart from './components/SweepChart';
+import type { FieldRequest } from './workers/fieldWorker';
 
 const { readFileSync } = await vi.importActual<{ readFileSync: (path: URL, encoding: 'utf8') => string }>('node:fs');
 const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
@@ -763,6 +765,48 @@ describe('scenario-wide EIRP limit', () => {
   });
 });
 
+describe('Solve range path data', () => {
+  it.each([
+    ['terrain', 'pending', 'Waiting for terrain data along this bearing'],
+    ['buildings', 'pending', 'Waiting for building data along this bearing'],
+    ['terrain', 'failed', 'Terrain data unavailable along this bearing'],
+    ['buildings', 'failed', 'Building data unavailable along this bearing'],
+  ] as const)('announces %s tiles that are %s and offers retry on failure', (layer, status, message) => {
+    const state = freshDefaultState();
+    const terrain = layer === 'terrain';
+    state.map.useTerrainElevation = terrain;
+    const groundAt = terrain
+      ? Object.assign(() => null, { isPending: () => status === 'pending', isFailed: () => status === 'failed' })
+      : withBuildings(flat, Object.assign(() => 0, { isPathKnown: () => false, isPathFailed: () => status === 'failed' }));
+    const ensureBox = vi.fn();
+    const ensureBuildings = vi.fn();
+    const link = activeLinkDetails(state, groundAt);
+    const result = calculateLink(link.inputs, 'desired');
+    const props = { link, result, details: calculatorDetails(state, link, result), objective: 'desired' as const,
+      editInput: noop, profileSource: { groundAt, useTerrainElevation: terrain, ensureBox, ensureBuildings }, solveState: state, open: true };
+    const tree = renderWithState(() => SolveTarget(props))();
+    const card = findElement<ComponentProps<'div'>>(tree, element => element.props.className === 'solve-card')!;
+    const html = renderToStaticMarkup(card);
+    expect(html).toMatch(new RegExp(`role="status"[^>]*>${message}<`));
+    expect(html.includes('>Retry</button>')).toBe(status === 'failed');
+    if (status === 'failed') {
+      type RetryProps = { issue: string };
+      const retry = findElement<RetryProps>(card, element => element.props.issue === `${layer} failed`)!;
+      const button = (retry.type as (props: RetryProps) => ReactElement<ComponentProps<'button'>>)(retry.props);
+      ensureBox.mockClear();
+      ensureBuildings.mockClear();
+      button.props.onClick!({} as never);
+      if (terrain) {
+        expect(ensureBox).toHaveBeenCalledWith(expect.any(Object), expect.any(Object), expect.any(Number), true);
+        expect(ensureBuildings).not.toHaveBeenCalled();
+      } else {
+        expect(ensureBuildings).toHaveBeenCalledWith([[link.pair!.rx, expect.any(Object)]], true);
+        expect(ensureBox).not.toHaveBeenCalled();
+      }
+    }
+  });
+});
+
 describe('copied clearance and mask help', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -808,6 +852,112 @@ describe('copied clearance and mask help', () => {
   it('defines channel-centre offset and the overlap and first-step rules', () => {
     const html = renderToStaticMarkup(<RejectionMaskEditor mask={[{ offsetMhz: 20, rejectionDb: 30 }]} onChange={noop} />);
     expect(html).toContain('Offset = absolute separation between the Tx and Rx channel centres (MHz). Overlapping channels use in-band overlap instead; below the first offset, the first rejection applies.');
+  });
+});
+
+describe('workspace coverage worker', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const setup = () => {
+    const workers: MockWorker[] = [];
+    class MockWorker {
+      onmessage?: (event: { data: ReturnType<typeof computeCoverage> }) => void;
+      onerror?: () => void;
+      postMessage = vi.fn<(request: FieldRequest) => void>();
+      terminate = vi.fn();
+      constructor() { workers.push(this); }
+      complete() {
+        const request = this.postMessage.mock.lastCall![0];
+        if (request.kind !== 'coverage') throw new Error('Expected a coverage request');
+        this.onmessage?.({ data: computeCoverage(request) });
+      }
+    }
+    const frames = new Map<number, FrameRequestCallback>();
+    let frameId = 0;
+    const flush = () => {
+      const queued = [...frames.values()];
+      frames.clear();
+      queued.forEach(callback => callback(0));
+    };
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.set(++frameId, callback);
+      return frameId;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    vi.stubGlobal('Worker', MockWorker);
+    vi.stubGlobal('document', { addEventListener: noop, removeEventListener: noop });
+    vi.stubGlobal('window', { addEventListener: noop, removeEventListener: noop });
+    const state = freshDefaultState();
+    const tx = state.map.sensors.find(sensor => sensor.role === 'tx')!;
+    Object.assign(state.map, { selectedId: tx.id, useTerrainElevation: false, buildings: false, propagationModel: 'terrain' });
+    const mapSession = { current: {} };
+    let tree: ReactNode;
+    function Probe() {
+      tree = MapWorkspace({ state, setState: noop, pin: null, setPin: noop, elevation: useElevationTiles(), buildings: useBuildingTiles(), replacement: 0, mapSession });
+      return null;
+    }
+    const render = renderWithState(() => { renderToStaticMarkup(<Probe />); return tree; });
+    const map = () => findElement<ComponentProps<typeof SensorMap>>(render(), element => element.type === SensorMap)!.props;
+    map().onView({ center: tx, width: 120, height: 90, zoom: 15,
+      southWest: offsetLatLon(tx, -500, -500), northEast: offsetLatLon(tx, 500, 500) });
+    map();
+    flush();
+    const activeWorkers = () => workers.filter(worker => worker.postMessage.mock.lastCall?.[0].kind === 'coverage');
+    return { render, map, flush, tx, activeWorkers };
+  };
+
+  it('clears refining on worker error and retries coverage with a new worker', () => {
+    const { render, map, flush, activeWorkers } = setup();
+    expect(renderToStaticMarkup(render())).toContain('Refining coverage…');
+    const [failed] = activeWorkers();
+    failed.onerror!();
+    expect(failed.terminate).toHaveBeenCalledOnce();
+    const html = renderToStaticMarkup(render());
+    expect(html).not.toContain('Refining coverage…');
+    expect(html).toContain('Coverage failed');
+    const retry = findElement<ComponentProps<'button'>>(render(), element => element.type === 'button' && element.props.children === 'Retry')!;
+    retry.props.onClick!({} as never);
+    expect(renderToStaticMarkup(render())).toContain('Refining coverage…');
+    flush();
+    const replacement = activeWorkers()[1];
+    expect(replacement).toBeDefined();
+    replacement.complete();
+    expect(map().zones).not.toBeNull();
+    expect(renderToStaticMarkup(render())).not.toMatch(/Coverage failed|Refining coverage…/);
+  });
+
+  it('hides the previous Terrain Range until a result arrives for the moved Tx', () => {
+    const { map, flush, tx, activeWorkers } = setup();
+    const [worker] = activeWorkers();
+    worker.complete();
+    expect(map().zones).not.toBeNull();
+    map().onDrag(tx.id, offsetLatLon(tx, 100, 0));
+    expect(map().zones).toBeNull();
+    flush();
+    worker.complete();
+    expect(map().zones).not.toBeNull();
+  });
+
+  it('recovers on the next coverage request after a worker fails with a queued edit', () => {
+    const { render, map, flush, tx, activeWorkers } = setup();
+    const [failed] = activeWorkers();
+    map().onDrag(tx.id, offsetLatLon(tx, 100, 0));
+    map();
+    flush();
+    expect(failed.postMessage).toHaveBeenCalledOnce();
+    failed.onerror!();
+    expect(renderToStaticMarkup(render())).toContain('Coverage failed');
+
+    const latest = offsetLatLon(tx, 200, 0);
+    map().onDrag(tx.id, latest);
+    map();
+    flush();
+    const replacement = activeWorkers()[1];
+    expect(replacement.postMessage).toHaveBeenCalledWith(expect.objectContaining({ tx: expect.objectContaining(latest) }));
+    failed.complete();
+    expect(map().zones).toBeNull();
+    replacement.complete();
+    expect(map().zones).not.toBeNull();
   });
 });
 
