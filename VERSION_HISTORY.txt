@@ -760,7 +760,7 @@ No change to calculations, the Version 3 Friis engine, or scenario schema 10.
 Web Version 1.15.1 (based on workbook Version 3)
 Target deployment: https://iliketolie.github.io/Project-Sirius/
 Date: 2026-12-02
-Status: on branch claude/epic-franklin-vhndjg; not yet merged.
+Status: pushed directly to main (ae7eefe) and live.
 
 Function:
 Bug-fix release from a five-persona user acceptance test of live 1.15.0
@@ -787,3 +787,42 @@ Key changes:
 
 Calculation scope and limitations:
 No change to the Version 3 Friis engine, verdicts or scenario schema 10.
+
+-------------------------------------------------------------------------------
+Web Version 1.16.0 (based on workbook Version 3)
+Target deployment: https://iliketolie.github.io/Project-Sirius/
+Date: 2026-12-02
+Status: on branch claude/epic-franklin-vhndjg; to be pushed to main.
+
+Function:
+Consistent answers, the second release from the 1.15.0 user acceptance test.
+No change to the Version 3 Friis engine or scenario schema 10.
+
+Key changes:
+- The Calculator judges a map link by its role in the workspace, with the
+  same verdict as the Link budget drawer: a desired link as Desired
+  communication (C/I-aware), an interferer as Interference avoidance. It no
+  longer shows a green Acceptable link for an interferer. The objective
+  toggle edits the receiver in the workspace; with no map pair it is the
+  manual setting as before.
+- A plain-language result line ("Receives -70.02 dBm; needs -70.00 dBm ...
+  Short by 0.02 dB", or the protected-limit headroom), shown before the inputs
+  on narrow screens. The Link margin tile shows its target.
+- One EIRP limit for the scenario, editable under Calculator Limits and Link
+  settings. It caps each transmitter's power range ("Limited by EIRP limit"),
+  flags Solve answers above it, and no Placement cell is Recommended while
+  the transmitter is over it.
+- The Placement layer requires each served receiver to meet its C/I against
+  the fixed interferers, the same rule as the power range; an unknown
+  interferer path stops a cell being Recommended.
+- Shared manual losses are shown as a total in the drawer and the legend.
+  Mitigations list channel and polarization changes before separation; a
+  separation beyond the map extent reads "not practical".
+- The copied link budget adds the EIRP limit and headroom, both antenna
+  positions and the clearance result. The stepped mask defines Offset.
+- 582 unit tests pass across 42 files.
+
+Calculation scope and limitations:
+calculateLink and its workbook status rules are unchanged. Linked Calculator
+statuses now come from the workspace assessment, so some displayed verdicts
+change (an interferer path is no longer judged as a desired link).

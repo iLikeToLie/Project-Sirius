@@ -122,15 +122,7 @@ Items recorded from review of the live site (web 1.6.0). Not yet implemented.
 Five simulated users (co-site planner, campus point-to-point engineer, event radio officer, spectrum analyst, first-time phone user) ran the live site. No calculation errors were found (about 70 hand checks matched). The plan was cross-reviewed by Codex against the source.
 
 - **Done in web 1.15.1:** untouched number fields no longer rewrite rounded values (coordinates, shared frequency, azimuth, Calculator distance); full precision for coordinates and channel inputs; avoidance receivers show their strongest interferer; Reset, Import and sensor delete confirm; "No feasible power" wording and a pattern-loss warning on the transmitter power range.
-- **Planned for 1.16.0:**
-  - The linked Calculator takes its objective from the displayed pair (Desired for an intended link, otherwise Avoidance), and the manual toggle is kept for unlinked links.
-  - The EIRP limit becomes scenario-wide (the existing `calculator.eirpLimit*` fields, so schema 10 is unchanged) and caps the power range, Solve and Apply.
-  - The Placement layer checks served-link C/I the way the power range does. Today `placementZones` only checks sensitivity plus fade.
-  - A plain-language result summary before the inputs, showing the target next to the margin.
-  - The shared-loss total is shown in the drawer and the Interference legend.
-  - Mitigations put channel changes ahead of impractical separations.
-  - The copied budget gains EIRP, coordinates and clearance.
-  - The stepped-mask "Offset" gets a definition.
+- **Done in web 1.16.0:** the linked Calculator takes its objective and verdict from the workspace (the toggle edits the receiver); a plain-language result summary; one scenario-wide EIRP limit (existing `calculator.eirpLimit*` fields) caps the power range and Solve and blocks Recommended placements; the Placement layer checks served-link C/I; shared-loss total chip; mitigation order and impractical-separation text; copied budget adds EIRP, positions and clearance; stepped-mask Offset defined.
 - **Planned for 1.17.0:**
   - Fit the map to the sensors on load and import.
   - A one-shot "Set downtilt toward target", with downtilt on the map card.

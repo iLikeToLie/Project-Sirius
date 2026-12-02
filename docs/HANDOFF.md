@@ -7,11 +7,24 @@ Last updated 2 December 2026. Everything needed to continue this work on another
 | Item | State |
 |---|---|
 | Repository | `github.com/iLikeToLie/Project-Sirius` (renamed from `friis-rf-calculator`; GitHub forwards the old repo URL). |
-| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). |
-| Branch to work from | **`claude/epic-franklin-vhndjg`** for web **1.15.1** (bug fixes from the user acceptance test; not yet merged; `package.json` 1.15.1). `main` head is `bc2d2b7` (squash merge of PR #20, web 1.15.0). |
+| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). Web **1.15.1** (UAT bug fixes) was pushed directly to `main` (`ae7eefe`) and is live. |
+| Branch to work from | **`claude/epic-franklin-vhndjg`**, in step with `main`. Web **1.16.0** is released by fast-forwarding `main` (the user authorised direct pushes to main for the UAT releases, 2 Dec). |
 | Tests | 475 unit tests across 38 files on `main` (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
 
 ### Recent work (2 December 2026)
+
+**Web 1.16.0: consistent answers.** Opus planned it (`PATCH_1.16.0` in the session scratchpad; it is summarised here) and Codex gpt-6.2-sol (medium) implemented four tasks, each gated by tests and `tsc -b`. Opus reviewed each diff. The main changes:
+- **Calculator objective:** a linked Calculator now uses the drawer's rule for objective and verdict (`linkedObjective` and `linkedStatus` in `activeLink.ts`). The toggle writes through to the receiver: Avoidance sets its objective; Desired on an interferer adds that Tx to its desired set.
+- **EIRP limit:** it stays in `calculator.eirpLimit*` (schema 10) but now caps `transmitterPowerRange`, Solve and Placement Recommended.
+- **Placement C/I:** Placement served receivers use `servedPowerRequirement`, which is shared with the power range.
+
+Browser check on a local build:
+- The avoidance broadcast receiver from the UAT event scenario shows Interference avoidance and its strongest interferer (Float Repeater, first in the drawer list).
+- A 30 dBm EIRP limit caps MBS Repeater at 26.5 dBm.
+
+582 unit tests pass.
+
+1.17.0 items remain in `docs/BACKLOG.md` item 12. Fitting the map on load and import matters most; after an import, the sensors can be off-screen.
 
 **User acceptance test of live 1.15.0, and web 1.15.1.** Five simulated users drove the live site with Playwright: a co-site planner, a campus point-to-point engineer, an event radio officer, a spectrum analyst and a first-time phone user. Codex then reviewed each report and recomputed the numbers. There were no calculation errors. Three bugs were confirmed in source:
 - Untouched number fields re-committed their 2-decimal display. Tabbing through Latitude moved a sensor by about 370 m.
@@ -49,7 +62,8 @@ PR #19 review fixes make linked separation recalculate the full budget along the
 
 | Version | PR | What it added |
 |---|---|---|
-| 1.15.1 | (pending) | UAT bug fixes: untouched number fields keep stored values (coordinates, frequency, azimuth, distance) and coordinates show full precision; avoidance receivers show their strongest interferer; Reset, Import and sensor delete confirm; "No feasible power" and a pattern-loss warning on the power range. |
+| 1.16.0 | (direct to main) | Consistent answers: Calculator objective and verdict follow the workspace role (toggle edits the receiver), plain-language result summary, scenario-wide EIRP limit capping power range, Solve and Placement, Placement served-link C/I, shared-loss chip, practical mitigations, fuller copied budget. |
+| 1.15.1 | (direct to main) | UAT bug fixes: untouched number fields keep stored values (coordinates, frequency, azimuth, distance) and coordinates show full precision; avoidance receivers show their strongest interferer; Reset, Import and sensor delete confirm; "No feasible power" and a pattern-loss warning on the power range. |
 | 1.15.0 | #20 | Calculator redesign: Model inputs, sticky results rail with both verdicts, tabbed Analysis panel. |
 | 1.14.0 | #19 | Single-link Calculator (backlog item 10): elevation-correct pattern loss, read-only model gain, manual vs derived Other loss; Link details panel with protection margin, loss breakdown, copy budget, noise/SNR, EIRP, solve-for, waterfall, Fresnel/profile, sensitivity, channel and polarization inputs. Schema 10. |
 | 1.13.0 | #18 | Custom antenna point tables (schema 9), JSON and MSI files, 23 illustrative templates in four families with a hover polar preview, and a performance pass: chart library and Antennas tab load on first use (Calculator initial JS 497,976 to 280,851 bytes), debounced save flushed on page hide, drag re-evaluates only moved pairs, tile updates and map rotation once per frame. Merged 23 November. |
