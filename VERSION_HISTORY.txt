@@ -826,3 +826,37 @@ Calculation scope and limitations:
 calculateLink and its workbook status rules are unchanged. Linked Calculator
 statuses now come from the workspace assessment, so some displayed verdicts
 change (an interferer path is no longer judged as a desired link).
+
+-------------------------------------------------------------------------------
+Web Version 1.17.0 (based on workbook Version 3)
+Target deployment: https://iliketolie.github.io/Project-Sirius/
+Date: 2026-12-02
+Status: on branch claude/web-1.17.0; pull request to main.
+
+Function:
+Workflow, beginners and mobile: the third release from the 1.15.0 user
+acceptance test. No calculation changes.
+
+Key changes:
+- The map fits the sensors on first load and after a confirmed Import or
+  Reset, keeps its camera across tab switches, and eases to a sensor whose
+  typed position lands off-screen. New sensors use the map's live centre.
+  Latitude and longitude show 6 decimals (display only).
+- Downtilt is editable on the map sensor card. Tilt toward target (map card
+  and Antennas Pointing table) sets downtilt once from both antenna heights,
+  using the same datum as pattern loss; it is disabled with a reason while a
+  height is unknown and clamps to -20 to 45 degrees.
+- Guide glossary (dBm, dBi, EIRP, FSPL, sensitivity, fade and link margin,
+  thresholds, protected limit, I/N, C/I, ACR, XPD, aggregate vs worst single).
+- Phones: sticky top navigation, a compact header in landscape, Placements
+  with sticky Rank and Scenario columns, readable input labels and an optional
+  device-local sort by received-power rank (export order unchanged).
+- Sweeps add a Required level line and give each reference line its own dash
+  style. The Tx x Rx matrix scrolls horizontally.
+- A coverage worker failure no longer leaves "Refining coverage..." stuck:
+  the map shows Coverage failed with Retry. The Solve range card says what
+  data it is waiting for and offers Retry on a tile failure.
+- 614 unit tests pass.
+
+Calculation scope and limitations:
+No change to the Version 3 Friis engine, verdicts or scenario schema 10.

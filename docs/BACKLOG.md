@@ -123,14 +123,8 @@ Five simulated users (co-site planner, campus point-to-point engineer, event rad
 
 - **Done in web 1.15.1:** untouched number fields no longer rewrite rounded values (coordinates, shared frequency, azimuth, Calculator distance); full precision for coordinates and channel inputs; avoidance receivers show their strongest interferer; Reset, Import and sensor delete confirm; "No feasible power" wording and a pattern-loss warning on the transmitter power range.
 - **Done in web 1.16.0:** the linked Calculator takes its objective and verdict from the workspace (the toggle edits the receiver); a plain-language result summary; one scenario-wide EIRP limit (existing `calculator.eirpLimit*` fields) caps the power range and Solve and blocks Recommended placements; the Placement layer checks served-link C/I; shared-loss total chip; mitigation order and impractical-separation text; copied budget adds EIRP, positions and clearance; stepped-mask Offset defined.
-- **Planned for 1.17.0:**
-  - Fit the map to the sensors on load and import.
-  - A one-shot "Set downtilt toward target", with downtilt on the map card.
-  - A Guide glossary and sticky mobile navigation.
-  - Placements on phones: sticky Rank and Scenario columns, readable labels, and an optional view sorted by received-power rank.
-  - Sweep reference lines, and fixes for the matrix overflow and the landscape header.
-  - A loading and retry state for Solve range.
-- **To reproduce first:**
+- **Done in web 1.17.0:** map fit on load and import (camera kept across tabs), pan to a typed off-screen position, 6-decimal coordinates; downtilt on the map card and Tilt toward target; Guide glossary; sticky phone navigation and compact landscape header; phone Placements table (sticky columns, readable labels, rank sort view); sweep Required level line and dash styles; scrollable matrix; coverage worker recovery with Retry; Solve range loading status and Retry.
+- **Investigated in 1.17.0:** the "stale Range" report is the deliberate reprojection of the last result while a new one computes (Refining is shown); it stays. The only persistent stale case, a worker failure, is fixed. Still to reproduce:
   - The Range layer may draw a stale worker result after a source or pointing change (Codex review).
   - Sector beam wedge not seen.
   - The last edit may be lost when the page closes quickly.
