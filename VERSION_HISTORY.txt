@@ -792,7 +792,7 @@ No change to the Version 3 Friis engine, verdicts or scenario schema 10.
 Web Version 1.16.0 (based on workbook Version 3)
 Target deployment: https://iliketolie.github.io/Project-Sirius/
 Date: 2026-12-02
-Status: on branch claude/epic-franklin-vhndjg; to be pushed to main.
+Status: pushed directly to main (3f67f03) and live.
 
 Function:
 Consistent answers, the second release from the 1.15.0 user acceptance test.
