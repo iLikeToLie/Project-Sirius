@@ -1,6 +1,6 @@
 import { Children, isValidElement, type ComponentProps, type MemoExoticComponent, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import App, { CalculatorView } from './App';
 import { freshDefaultState } from './data/defaults';
 import { activeLinkDetails, applyInputEdit, type LinkPin } from './lib/activeLink';
@@ -16,6 +16,7 @@ import { MapWorkspace } from './components/map/MapWorkspace';
 import { useBuildingTiles } from './components/map/useBuildingTiles';
 import { useElevationTiles } from './components/map/useElevationTiles';
 import { SensorChannel } from './components/map/SensorChannel';
+import { SensorListCard } from './components/map/SensorListCard';
 import { LinkSettingsCard } from './components/map/LinkSettingsCard';
 import { CommitField } from './components/ui';
 import { evaluatePairs } from './lib/sensors';
@@ -55,8 +56,8 @@ function findElement<P>(tree: ReactNode, matches: (element: ReactElement<P>) => 
   }
 }
 
-// Exercise the field's React handlers in Vitest's Node environment.
-function renderInput(render: () => ReactNode) {
+// Exercise React handlers in Vitest's Node environment.
+function renderWithState(render: () => ReactNode, runEffects = true) {
   const slots: unknown[] = [];
   let index = 0;
   let changed = false;
@@ -84,7 +85,7 @@ function renderInput(render: () => ReactNode) {
       }
     },
   };
-  const input = () => {
+  return () => {
     let tree: ReactNode;
     do {
       changed = false;
@@ -96,10 +97,15 @@ function renderInput(render: () => ReactNode) {
       } finally {
         fieldHooks.current = null;
       }
-      effects.forEach(effect => effect());
+      if (runEffects) effects.forEach(effect => effect());
     } while (changed);
-    return findElement<ComponentProps<'input'>>(tree, element => element.type === 'input')!.props;
+    return tree;
   };
+}
+
+function renderInput(render: () => ReactNode) {
+  const tree = renderWithState(render);
+  const input = () => findElement<ComponentProps<'input'>>(tree(), element => element.type === 'input')!.props;
   return {
     value: () => input().value,
     invalid: () => input()['aria-invalid'],
@@ -118,6 +124,115 @@ const sensorCard = (state: AppState, sensor = state.map.sensors[0], onChange = v
     sensor, map: state.map, defaultFrequencyGhz: state.inputs.frequencyGhz, pairs: [], assessments: new Map(),
     groundAt: flat, zoneInfo: null, onChange, onRoleChange: noop, onZonesFor: noop,
   });
+
+describe('scenario safeguards', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const button = (tree: ReactNode, label: string) =>
+    findElement<ComponentProps<'button'>>(tree, element => element.type === 'button' && element.props['aria-label'] === label)!.props;
+  const click = (tree: ReactNode, label: string) => button(tree, label).onClick!({} as never);
+
+  const setup = () => {
+    const initial = freshDefaultState();
+    initial.inputs.scenarioName = 'Current scenario';
+    const [tx, rx] = initial.map.sensors;
+    initial.map.selectedId = rx.id;
+    const pin: LinkPin = { txId: tx.id, rxId: rx.id, scope: 'pair' };
+    const confirm = vi.fn(() => false);
+    const alert = vi.fn();
+    vi.stubGlobal('window', { confirm, alert });
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(initial) });
+    let tree: ReactNode;
+    function Probe() {
+      tree = App();
+      return null;
+    }
+    const render = renderWithState(() => {
+      renderToStaticMarkup(<Probe />);
+      return tree;
+    }, false);
+    const workspace = () => findElement<ComponentProps<typeof MapWorkspace>>(render(), element => 'setPin' in element.props)!.props;
+    click(render(), 'Link workspace');
+    workspace().setPin(pin);
+    const importFile = async (contents: string) => {
+      const input = findElement<ComponentProps<'input'>>(render(), element => element.type === 'input' && element.props.type === 'file')!.props;
+      const file = { name: 'replacement.json', text: async () => contents };
+      input.onChange!({ target: { files: [file] }, currentTarget: { value: file.name } } as never);
+      await Promise.resolve();
+    };
+    return { render, workspace, importFile, confirm, alert, pin };
+  };
+
+  it('explains what reset clears, preserves state and pin on cancel, and clears the pin on reset', () => {
+    const { render, workspace, confirm, pin } = setup();
+    const current = workspace().state;
+    click(render(), 'Reset to defaults');
+    expect(confirm).toHaveBeenCalledWith('Reset everything to defaults? This clears Calculator inputs, placement rows, all map sensors and antenna models. Export first to keep a copy.');
+    expect(workspace().state).toBe(current);
+    expect(workspace().pin).toEqual(pin);
+    confirm.mockReturnValue(true);
+    click(render(), 'Reset to defaults');
+    expect(workspace().state).toEqual(freshDefaultState());
+    expect(workspace().pin).toBeNull();
+  });
+
+  it('confirms a valid import by filename, preserves state and pin on cancel, and clears the pin on replacement with matching IDs', async () => {
+    const { workspace, importFile, confirm, alert, pin } = setup();
+    const current = workspace().state;
+    const replacement = { ...current, inputs: { ...current.inputs, scenarioName: 'Replacement scenario' } };
+    await importFile(JSON.stringify(replacement));
+    expect(confirm).toHaveBeenCalledWith('Replace the current scenario with replacement.json? Export first to keep a copy.');
+    expect(workspace().state).toBe(current);
+    expect(workspace().pin).toEqual(pin);
+    confirm.mockReturnValue(true);
+    await importFile(JSON.stringify(replacement));
+    expect(workspace().state.inputs.scenarioName).toBe('Replacement scenario');
+    expect(workspace().state.map.selectedId).toBe(pin.rxId);
+    expect(workspace().state.map.sensors.map(s => s.id)).toEqual(current.map.sensors.map(s => s.id));
+    expect(workspace().pin).toBeNull();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each(['{', '{}'])('alerts without asking to replace the current scenario for invalid input %s', async contents => {
+    const { workspace, importFile, confirm, alert, pin } = setup();
+    const current = workspace().state;
+    await importFile(contents);
+    expect(alert).toHaveBeenCalledWith('This file is not a valid Friis RF Planner scenario.');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(workspace().state).toBe(current);
+    expect(workspace().pin).toEqual(pin);
+  });
+
+  it('confirms sensor deletion and clears its link and Aim at references only on acceptance', () => {
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    state.map.useTerrainElevation = false;
+    state.map.selectedId = tx.id;
+    rx.desiredTxIds = [tx.id];
+    rx.antenna.aimAtId = tx.id;
+    let current = state;
+    const setState = vi.fn<ComponentProps<typeof MapWorkspace>['setState']>(update => {
+      current = typeof update === 'function' ? update(current) : update;
+    });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('window', { confirm });
+    let list: ReactNode;
+    function Probe() {
+      const workspace = MapWorkspace({ state, setState, pin: null, setPin: noop, elevation: useElevationTiles(), buildings: useBuildingTiles() });
+      const props = findElement<ComponentProps<typeof SensorListCard>>(workspace, element => element.type === SensorListCard)!.props;
+      list = SensorListCard(props);
+      return null;
+    }
+    renderToStaticMarkup(<Probe />);
+    click(list, `Delete ${tx.name}`);
+    expect(confirm).toHaveBeenCalledWith(`Remove ${tx.name}? Links and Aim at references to it are cleared.`);
+    expect(setState).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    click(list, `Delete ${tx.name}`);
+    expect(current.map.selectedId).toBeNull();
+    expect(current.map.sensors).toEqual([{ ...rx, desiredTxIds: 'auto', antenna: { ...rx.antenna, aimAtId: null } }]);
+  });
+});
 
 describe('numeric input commits', () => {
   const setup = () => {

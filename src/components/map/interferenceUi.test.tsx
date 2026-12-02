@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { freshDefaultState } from '../../data/defaults';
-import { assessAll } from '../../lib/interference';
+import { assessAll, transmitterPowerRange } from '../../lib/interference';
+import { formatNumber } from '../../lib/rf';
 import { evaluatePairs } from '../../lib/sensors';
 import { statusTone } from '../ui';
 import { RxMeterStack } from './RxMeterStack';
@@ -136,12 +137,36 @@ describe('interference workspace display', () => {
     expect(html).toContain('C/I requirement');
   });
 
-  it('shows conflicting transmitter bounds and prevents applying an infeasible maximum', () => {
+  it('explains conflicting transmitter bounds and hides the infeasible maximum action', () => {
     const served = { ...rx, id: 'served', name: 'Served receiver', objective: 'desired' as const, sensitivityDbm: -50 };
     const map = { ...state.map, sensors: [...state.map.sensors, served] };
     const results = evaluatePairs(map, state.inputs, () => 0);
+    const bounds = transmitterPowerRange(map, map.sensors[0].id, results);
+    const min = formatNumber(bounds.minDbm!, 1);
+    const max = formatNumber(bounds.maxDbm, 1);
     const html = renderToStaticMarkup(<SelectedSensorCard defaultFrequencyGhz={state.inputs.frequencyGhz} sensor={map.sensors[0]} map={map} pairs={results} assessments={assessAll(map, results)} groundAt={() => 0} zoneInfo={null} onChange={noop} onRoleChange={noop} onZonesFor={noop} />);
-    for (const text of ['Power range:', 'Limited by', 'protected limit', 'No power level satisfies both; move or retune', 'Set to max']) expect(html).toContain(text);
-    expect(html).toMatch(/disabled=""[^>]*>Set to max/);
+    expect(html).toContain(`No feasible power: the lowest power that serves its receivers (${min} dBm) is above the highest that protects others (${max} dBm). Move or retune.`);
+    expect(html).toContain('protected limit');
+    expect(html).not.toContain('Power range:');
+    expect(html).not.toContain('Set to max');
+  });
+
+  it.each([31, 30, 29])('warns about the limiting pair’s %i dB of combined pattern loss only above 30 dB', totalDb => {
+    const [tx] = state.map.sensors;
+    const other = { ...rx, id: 'other', name: 'Other receiver', interferenceThresholdDbm: rx.interferenceThresholdDbm + 20 };
+    const map = { ...state.map, sensors: [...state.map.sensors, other] };
+    const [pair] = pairs;
+    const results = [
+      { ...pair, rxId: other.id, pattern: { ...pair.pattern, txDb: 25, rxDb: 25, totalDb: 50 } },
+      { ...pair, pattern: { ...pair.pattern, txDb: 16, rxDb: totalDb - 16, totalDb } },
+    ];
+    const html = renderToStaticMarkup(<SelectedSensorCard defaultFrequencyGhz={state.inputs.frequencyGhz} sensor={tx} map={map} pairs={results} assessments={assessAll(map, results)} groundAt={() => 0} zoneInfo={null} onChange={noop} onRoleChange={noop} onZonesFor={noop} />);
+    expect(html).toContain(`Limited by ${rx.name}`);
+    if (totalDb > 30) {
+      expect(html).toContain('This ceiling relies on 31.00 dB of antenna pattern loss; re-pointing either antenna changes it.');
+      expect(html).toContain('Tx 16.00 dB · Rx 15.00 dB');
+    } else {
+      expect(html).not.toContain('This ceiling relies on');
+    }
   });
 });

@@ -120,10 +120,18 @@ function App() {
     try {
       const imported = validateImport(JSON.parse(await file.text()));
       if (!imported) throw new Error('Invalid scenario');
+      if (!window.confirm(`Replace the current scenario with ${file.name}? Export first to keep a copy.`)) return;
+      setPin(null);
       setState(imported);
     } catch {
       window.alert('This file is not a valid Friis RF Planner scenario.');
     }
+  };
+
+  const resetScenario = () => {
+    if (!window.confirm('Reset everything to defaults? This clears Calculator inputs, placement rows, all map sensors and antenna models. Export first to keep a copy.')) return;
+    setPin(null);
+    setState(freshDefaultState());
   };
 
   const nav = [
@@ -148,7 +156,7 @@ function App() {
             <button className="ghost" title="Import scenario" aria-label="Import scenario" onClick={() => importRef.current?.click()}><Upload size={16} aria-hidden="true" /><span>Import</span></button>
             <input ref={importRef} hidden type="file" accept="application/json,.json" onChange={(event) => { void importJson(event.target.files?.[0]); event.currentTarget.value = ''; }} />
             <button className="ghost" title="Export scenario" aria-label="Export scenario" onClick={downloadJson}><Save size={16} aria-hidden="true" /><span>{savedFlash ? 'Saved' : 'Export'}</span></button>
-            <button className="ghost" title="Reset to defaults" aria-label="Reset to defaults" onClick={() => { if (window.confirm('Reset all fields and placement rows to the Version 3 defaults?')) setState(freshDefaultState()); }}><RotateCcw size={16} aria-hidden="true" /><span>Reset</span></button>
+            <button className="ghost" title="Reset to defaults" aria-label="Reset to defaults" onClick={resetScenario}><RotateCcw size={16} aria-hidden="true" /><span>Reset</span></button>
             <a className="primary-button" href={WORKBOOK_URL} title="Download the Version 3 workbook"><Download size={16} aria-hidden="true" /><span>Workbook V3</span></a>
           </div>
         </header>

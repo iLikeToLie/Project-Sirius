@@ -67,7 +67,9 @@ export function SensorListCard({ sensors, pairs, assessments, selectedId, onSele
                   <span className={`sensor-status tone-${status.tone}`}>{status.text}</span>
                 </span>
               </button>
-              <button type="button" className="icon-button" aria-label={`Delete ${sensor.name}`} onClick={() => onRemove(sensor.id)}><Trash2 size={14} /></button>
+              <button type="button" className="icon-button" aria-label={`Delete ${sensor.name}`} onClick={() => {
+                if (window.confirm(`Remove ${sensor.name}? Links and Aim at references to it are cleared.`)) onRemove(sensor.id);
+              }}><Trash2 size={14} /></button>
             </li>
           );
         })}
