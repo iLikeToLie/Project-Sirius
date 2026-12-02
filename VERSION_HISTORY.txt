@@ -729,7 +729,7 @@ thermal-noise estimates. EIRP is boresight and excludes pattern loss.
 Web Version 1.15.0 (based on workbook Version 3)
 Target deployment: https://iliketolie.github.io/Project-Sirius/
 Date: 2026-11-30
-Status: on branch claude/epic-franklin-vhndjg; not yet merged.
+Status: merged to main as PR #20 and live.
 
 Function:
 Calculator redesign (direction B). The 1.14.0 Link details accordion is
@@ -755,3 +755,35 @@ Key changes:
 
 Calculation scope and limitations:
 No change to calculations, the Version 3 Friis engine, or scenario schema 10.
+
+-------------------------------------------------------------------------------
+Web Version 1.15.1 (based on workbook Version 3)
+Target deployment: https://iliketolie.github.io/Project-Sirius/
+Date: 2026-12-02
+Status: on branch claude/epic-franklin-vhndjg; not yet merged.
+
+Function:
+Bug-fix release from a five-persona user acceptance test of live 1.15.0
+(co-site placement, point-to-point link, multi-site event radio, spectrum
+screening, first-time mobile user). No calculation changes.
+
+Key changes:
+- Number fields commit only when you change them. Before, focusing a field
+  and leaving it saved the two-decimal display value, so tabbing through
+  Latitude moved a sensor (1.29667 became 1.3, about 370 m). The same guard
+  covers the shared frequency control, antenna azimuth (Aim at is no longer
+  cleared) and the Calculator distance (the Tx is no longer moved).
+- Sensor latitude and longitude, and per-sensor channel frequency and
+  bandwidth, show full precision.
+- An avoidance receiver's Calculator and Link budget drawer show its strongest
+  interferer, not the nearest transmitter. The drawer's Showing link from list
+  orders every interferer by received power, unknown paths last.
+- Reset says it clears map sensors and antenna models; deleting a sensor asks
+  first; Import validates the file, then asks before replacing the scenario.
+- Transmitter power range: an infeasible case reads "No feasible power" with
+  both limits and no Set to max button; a ceiling that relies on more than
+  30 dB of antenna pattern loss is flagged with the Tx and Rx parts.
+- 554 unit tests pass across 42 files.
+
+Calculation scope and limitations:
+No change to the Version 3 Friis engine, verdicts or scenario schema 10.

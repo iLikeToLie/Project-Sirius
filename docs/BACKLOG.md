@@ -112,8 +112,34 @@ Items recorded from review of the live site (web 1.6.0). Not yet implemented.
   - [x] 10i. Per-input sensitivity.
   - [x] 10j. Channel and polarization inputs.
 
-## 11. Calculator redesign — built (web 1.15.0, not yet merged)
+## 11. Calculator redesign — done (web 1.15.0, PR #20, live)
 
 - **Decision (30 Nov):** direction B from the concept (https://claude.ai/artifact/Nr1zJqmJn4Sq3L6jHjQ6Sr): inputs move into Model inputs, a sticky results rail shows both verdicts, and a tabbed Analysis panel remembers its tab, with a scrolling tab strip on phones. Plan: `docs/superpowers/plans/2026-11-30-calculator-redesign.md`.
 - **Possible follow-up:** direction C, the Live link view drawn as the budget waterfall.
 
+## 12. User acceptance test follow-ups (from live 1.15.0, 2 Dec 2026)
+
+Five simulated users (co-site planner, campus point-to-point engineer, event radio officer, spectrum analyst, first-time phone user) ran the live site. No calculation errors were found (about 70 hand checks matched). The plan was cross-reviewed by Codex against the source.
+
+- **Done in web 1.15.1:** untouched number fields no longer rewrite rounded values (coordinates, shared frequency, azimuth, Calculator distance); full precision for coordinates and channel inputs; avoidance receivers show their strongest interferer; Reset, Import and sensor delete confirm; "No feasible power" wording and a pattern-loss warning on the transmitter power range.
+- **Planned for 1.16.0:**
+  - The linked Calculator takes its objective from the displayed pair (Desired for an intended link, otherwise Avoidance), and the manual toggle is kept for unlinked links.
+  - The EIRP limit becomes scenario-wide (the existing `calculator.eirpLimit*` fields, so schema 10 is unchanged) and caps the power range, Solve and Apply.
+  - The Placement layer checks served-link C/I the way the power range does. Today `placementZones` only checks sensitivity plus fade.
+  - A plain-language result summary before the inputs, showing the target next to the margin.
+  - The shared-loss total is shown in the drawer and the Interference legend.
+  - Mitigations put channel changes ahead of impractical separations.
+  - The copied budget gains EIRP, coordinates and clearance.
+  - The stepped-mask "Offset" gets a definition.
+- **Planned for 1.17.0:**
+  - Fit the map to the sensors on load and import.
+  - A one-shot "Set downtilt toward target", with downtilt on the map card.
+  - A Guide glossary and sticky mobile navigation.
+  - Placements on phones: sticky Rank and Scenario columns, readable labels, and an optional view sorted by received-power rank.
+  - Sweep reference lines, and fixes for the matrix overflow and the landscape header.
+  - A loading and retry state for Solve range.
+- **To reproduce first:**
+  - The Range layer may draw a stale worker result after a source or pointing change (Codex review).
+  - Sector beam wedge not seen.
+  - The last edit may be lost when the page closes quickly.
+- **Cosmetic:** a dragged sensor now shows every stored decimal of its coordinates. Consider showing six decimals; this is safe now that untouched fields are not committed.

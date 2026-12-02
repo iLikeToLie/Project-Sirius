@@ -1,17 +1,33 @@
 # Handoff — Friis RF calculator / Link workspace
 
-Last updated 30 November 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
+Last updated 2 December 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
 
 ## Where things stand
 
 | Item | State |
 |---|---|
 | Repository | `github.com/iLikeToLie/Project-Sirius` (renamed from `friis-rf-calculator`; GitHub forwards the old repo URL). |
-| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). |
-| Branch to work from | **`claude/epic-franklin-vhndjg`** for the web 1.15.0 Calculator redesign (not yet merged; `package.json` 1.15.0). `main` head is `a2ece93` (squash merge of PR #19, web 1.14.0). |
+| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). |
+| Branch to work from | **`claude/epic-franklin-vhndjg`** for web **1.15.1** (bug fixes from the user acceptance test; not yet merged; `package.json` 1.15.1). `main` head is `bc2d2b7` (squash merge of PR #20, web 1.15.0). |
 | Tests | 475 unit tests across 38 files on `main` (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
 
-### Recent work (30 November 2026)
+### Recent work (2 December 2026)
+
+**User acceptance test of live 1.15.0, and web 1.15.1.** Five simulated users drove the live site with Playwright: a co-site planner, a campus point-to-point engineer, an event radio officer, a spectrum analyst and a first-time phone user. Codex then reviewed each report and recomputed the numbers. There were no calculation errors. Three bugs were confirmed in source:
+- Untouched number fields re-committed their 2-decimal display. Tabbing through Latitude moved a sensor by about 370 m.
+- Avoidance receivers showed the nearest Tx, not the strongest interferer.
+- Reset under-warned, and sensor delete had no confirmation.
+
+The fix plan was cross-reviewed by Codex against the source. Codex also implemented 1.15.1 in three tested commits; see `VERSION_HISTORY.txt`. 554 unit tests pass across 42 files.
+
+The 1.16.0 and 1.17.0 follow-ups are in `docs/BACKLOG.md` item 12. The most important is that the map Placement layer does not check served-link C/I.
+
+Decisions:
+- Delete gets a confirmation now; Undo can come later.
+- Keep `preservePrecision` rather than adding a decimals prop.
+- The EIRP limit will become scenario-wide using the existing Calculator fields.
+
+### Earlier work (30 November 2026)
 
 **Calculator redesign, web 1.15.0 (on `claude/epic-franklin-vhndjg`, not merged).** The user found the 1.14.0 Link details panel looked detached from the rest of the Calculator. A concept with three directions is at https://claude.ai/artifact/Nr1zJqmJn4Sq3L6jHjQ6Sr. Decisions (user, 30 Nov): **direction B**; the Analysis panel **remembers its last tab** on this device (`usePref` key `calculator-analysis-tab`); the rail tiles drop Wavelength (now the FSPL note) and Received power in mW (now in the Power & noise tab); on phones the tabs are a **scrolling strip**. `DESIGN.md` no longer refers to the earlier CME Tracker idea. Plan and constraints: `docs/superpowers/plans/2026-11-30-calculator-redesign.md`. Opus planned and reviewed, and Codex ran three batches:
 - shared `Tabs`, `ReadoutTile` and `Toggle`, plus a themed path-profile chart (this also restyles the drawer);
@@ -33,6 +49,8 @@ PR #19 review fixes make linked separation recalculate the full budget along the
 
 | Version | PR | What it added |
 |---|---|---|
+| 1.15.1 | (pending) | UAT bug fixes: untouched number fields keep stored values (coordinates, frequency, azimuth, distance) and coordinates show full precision; avoidance receivers show their strongest interferer; Reset, Import and sensor delete confirm; "No feasible power" and a pattern-loss warning on the power range. |
+| 1.15.0 | #20 | Calculator redesign: Model inputs, sticky results rail with both verdicts, tabbed Analysis panel. |
 | 1.14.0 | #19 | Single-link Calculator (backlog item 10): elevation-correct pattern loss, read-only model gain, manual vs derived Other loss; Link details panel with protection margin, loss breakdown, copy budget, noise/SNR, EIRP, solve-for, waterfall, Fresnel/profile, sensitivity, channel and polarization inputs. Schema 10. |
 | 1.13.0 | #18 | Custom antenna point tables (schema 9), JSON and MSI files, 23 illustrative templates in four families with a hover polar preview, and a performance pass: chart library and Antennas tab load on first use (Calculator initial JS 497,976 to 280,851 bytes), debounced save flushed on page hide, drag re-evaluates only moved pairs, tile updates and map rotation once per frame. Merged 23 November. |
 | 1.12.0 | #15, #17 | Directional antennas: Antennas tab with a model library (up to 24 models; built-in Omni uses each sensor's gain; sector models own their gain, with horizontal and vertical beamwidths and front-to-back) and a polar plot; per-sensor model, azimuth, downtilt and Aim at with tracking; 3GPP TR 36.814 combined pattern loss on every Tx-Rx pair (both ends), the coverage map, free-space zones, and the Interference and Placement layers; beam wedge and drag/keyboard rotate on the map; "Rotate antenna" fix suggestion; drawer "Antenna pattern loss" metric; schema 8 (migrates, all sensors start on Omni). `src/lib/rf.ts` unchanged. |
