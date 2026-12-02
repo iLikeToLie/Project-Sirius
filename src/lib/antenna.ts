@@ -1,5 +1,5 @@
 import type { AntennaModel, AntennaPattern, MapScenario, Sensor, SensorAntenna } from '../types';
-import { type LatLon, toLocalM } from './geo';
+import { type LatLon, horizontalDistanceM, toLocalM } from './geo';
 
 /** Cap on the vertical term of the combined 3GPP pattern, in dB. */
 export const VERTICAL_CAP_DB = 20;
@@ -8,6 +8,8 @@ export const VERTICAL_CAP_DB = 20;
 export const OMNI_MODEL_ID = 'omni';
 export const MAX_ANTENNA_MODELS = 24;
 export const MAX_PATTERN_POINTS = 721;
+export const MIN_DOWNTILT_DEG = -20;
+export const MAX_DOWNTILT_DEG = 45;
 type Cut = [number, number][];
 
 /** Linear interpolation of a sorted point table; horizontal cuts wrap at 360, vertical cuts clamp. */
@@ -266,8 +268,7 @@ export function pairPatternLoss(map: Models, tx: Sensor, rx: Sensor, txElevM?: n
   const rxBearing = bearingDeg(rx, tx);
   let txEl = 0, rxEl = 0;
   if (txElevM !== undefined && rxElevM !== undefined && Number.isFinite(txElevM) && Number.isFinite(rxElevM)) {
-    const a = toLocalM(tx), b = toLocalM(rx);
-    const horizontalM = Math.hypot(b.xM - a.xM, b.yM - a.yM);
+    const horizontalM = horizontalDistanceM(tx, rx);
     txEl = elevationDeg(txElevM, rxElevM, horizontalM);
     rxEl = elevationDeg(rxElevM, txElevM, horizontalM);
   }
@@ -286,6 +287,9 @@ export function pairPatternLoss(map: Models, tx: Sensor, rx: Sensor, txElevM?: n
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+export const isDowntiltDeg = (v: unknown): v is number =>
+  finite(v) && v >= MIN_DOWNTILT_DEG && v <= MAX_DOWNTILT_DEG;
+
 /** id and name non-empty strings, kind omni/sector/custom, gain finite, beamwidth 1–180, vertical beamwidth 1–90, front-to-back 0–60. */
 export function isAntennaModel(value: unknown): value is AntennaModel {
   if (typeof value !== 'object' || value === null) return false;
@@ -303,6 +307,6 @@ export function isAntennaModel(value: unknown): value is AntennaModel {
 export function isSensorAntenna(value: unknown): value is SensorAntenna {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
-  return typeof v.modelId === 'string' && finite(v.azimuthDeg) && finite(v.downtiltDeg) && v.downtiltDeg >= -20 && v.downtiltDeg <= 45
+  return typeof v.modelId === 'string' && finite(v.azimuthDeg) && isDowntiltDeg(v.downtiltDeg)
     && (v.aimAtId === null || typeof v.aimAtId === 'string');
 }

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { freshDefaultState } from '../data/defaults';
-import { azimuthFromPointer, bearingDeg, newSectorModel, updateMapSensors } from '../lib/antenna';
+import { azimuthFromPointer, bearingDeg, newSectorModel, pairPatternLoss, updateMapSensors } from '../lib/antenna';
+import { withBuildings } from '../lib/buildings';
+import type { GroundAt } from '../lib/elevation';
+import { offsetLatLon } from '../lib/geo';
 import type { AntennaModel } from '../types';
 import { ANTENNA_PRESETS, PRESET_FAMILIES } from '../lib/antennaPresets';
 import { AntennaPresetMenu, AntennasTab, describeImport, kindPatch, parsePastedPoints, PatternEditor, patternPatch } from './AntennasTab';
@@ -13,7 +16,8 @@ import { assessAll } from '../lib/interference';
 import { evaluatePairs } from '../lib/sensors';
 
 const noop = () => undefined;
-const render = (map = freshDefaultState().map) => renderToStaticMarkup(<AntennasTab map={map} setMap={noop} />);
+const flat: GroundAt = () => 0;
+const render = (map = freshDefaultState().map, groundAt = flat) => renderToStaticMarkup(<AntennasTab map={map} groundAt={groundAt} setMap={noop} />);
 const renderMenu = (previewId: string | null = null) => renderToStaticMarkup(
   <AntennaPresetMenu previewId={previewId} setPreviewId={noop} onAddBlank={noop} onAddPreset={noop} />,
 );
@@ -144,6 +148,75 @@ describe('card link', () => {
     const props = { defaultFrequencyGhz: 2.4, sensor: state.map.sensors[0], map: state.map, pairs, assessments: assessAll(state.map, pairs), groundAt: () => 0, zoneInfo: null, onChange: noop, onRoleChange: noop, onZonesFor: noop };
     expect(renderToStaticMarkup(<SelectedSensorCard {...props} onOpenAntennas={noop} />)).toContain('Edit models in the Antennas tab');
     expect(renderToStaticMarkup(<SelectedSensorCard {...props} />)).not.toContain('Edit models in the Antennas tab');
+  });
+});
+
+describe('tilt toward the Aim at target', () => {
+  function setup() {
+    const state = freshDefaultState();
+    const { map } = state;
+    const [tx, rx] = map.sensors;
+    const model = newSectorModel([]);
+    map.antennaModels = [model];
+    map.useTerrainElevation = true;
+    Object.assign(tx, { aglM: 10, mount: 'roof' });
+    Object.assign(rx, offsetLatLon(tx, 100, 0), { aglM: 5, mount: 'street' });
+    Object.assign(tx.antenna, { modelId: model.id, aimAtId: rx.id });
+    const surfaces = (groundAt: GroundAt) => [
+      render(map, groundAt),
+      renderToStaticMarkup(<SelectedSensorCard defaultFrequencyGhz={2.4} sensor={tx} map={map} pairs={[]} assessments={new Map()} groundAt={groundAt} zoneInfo={null} onChange={noop} onRoleChange={noop} onZonesFor={noop} />),
+    ];
+    return { map, tx, rx, surfaces };
+  }
+
+  const tiltButton = (html: string) => html.match(/<button[^>]*>Tilt toward target<\/button>/)?.[0];
+
+  it('offers the same one-shot positive downtilt in both views for a lower target', () => {
+    const { map, tx, rx, surfaces } = setup();
+    const groundAt = withBuildings(p => p.lon === tx.lon ? 15 : 10, () => 10);
+    const expected = -pairPatternLoss(map, tx, rx, 35, 15).txElevDeg;
+    expect(expected).toBeCloseTo(11.31, 2);
+    for (const html of surfaces(groundAt)) {
+      expect(tiltButton(html)).toContain('11.3°');
+      expect(tiltButton(html)).toContain('updates downtilt once');
+      expect(tiltButton(html)).not.toContain('disabled');
+    }
+  });
+
+  it.each([[1000, 0, '45°'], [0, 1000, '−20°']])('reports clamping at the applicable limit', (txAglM, rxAglM, limit) => {
+    const { tx, rx, surfaces } = setup();
+    tx.aglM = txAglM;
+    rx.aglM = rxAglM;
+    for (const html of surfaces(flat)) expect(html).toContain(`Clamped to ${limit}`);
+  });
+
+  it.each([
+    ['Terrain height is loading', Object.assign(() => null, { isPending: () => true })],
+    ['Terrain height failed to load', Object.assign(() => null, { isFailed: () => true })],
+    ['Terrain height is unavailable', () => null],
+    ['Building height is loading', withBuildings(flat, Object.assign(() => 0, { isKnown: () => false }))],
+    ['Building height failed to load', withBuildings(flat, Object.assign(() => 0, { isPathFailed: () => true }))],
+  ] as const)('disables both actions when %s', (reason, groundAt) => {
+    const { surfaces } = setup();
+    for (const html of surfaces(groundAt)) {
+      expect(tiltButton(html)).toContain('disabled');
+      expect(tiltButton(html)).toContain(reason);
+    }
+  });
+
+  it('disables the action for coincident endpoints', () => {
+    const { tx, rx, surfaces } = setup();
+    Object.assign(rx, { lat: tx.lat, lon: tx.lon });
+    for (const html of surfaces(flat)) {
+      expect(tiltButton(html)).toContain('disabled');
+      expect(tiltButton(html)).toContain('same position');
+    }
+  });
+
+  it('hides the action without an Aim at target', () => {
+    const { tx, surfaces } = setup();
+    tx.antenna.aimAtId = null;
+    for (const html of surfaces(flat)) expect(tiltButton(html)).toBeUndefined();
   });
 });
 

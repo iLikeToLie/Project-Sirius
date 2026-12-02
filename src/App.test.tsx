@@ -26,6 +26,8 @@ import { SensorChannel } from './components/map/SensorChannel';
 import { SensorListCard } from './components/map/SensorListCard';
 import { LinkSettingsCard } from './components/map/LinkSettingsCard';
 import { CommitField, Toggle } from './components/ui';
+import { AntennasTab } from './components/AntennasTab';
+import { TiltTowardTarget } from './components/TiltTowardTarget';
 import { evaluatePairs } from './lib/sensors';
 import type { AppState } from './types';
 
@@ -44,6 +46,7 @@ vi.mock('react', async importOriginal => {
     useMemo: (factory: () => unknown, deps: readonly unknown[]) => fieldHooks.current ? factory() : react.useMemo(factory, deps),
     useState: (initial: unknown) => (fieldHooks.current?.useState ?? react.useState)(initial === 'calculator' ? sweepView.current : initial),
     useEffect: (...args: Parameters<typeof react.useEffect>) => (fieldHooks.current?.useEffect ?? react.useEffect)(...args),
+    useLayoutEffect: (...args: Parameters<typeof react.useLayoutEffect>) => (fieldHooks.current?.useEffect ?? react.useLayoutEffect)(...args),
     useRef: (initial: unknown) => (fieldHooks.current?.useRef ?? react.useRef)(initial),
   };
 });
@@ -581,6 +584,65 @@ describe('numeric input commits', () => {
     azimuth.focus();
     azimuth.blur();
     expect(tx.antenna.aimAtId).toBe(rx.id);
+  });
+
+  it('commits map downtilt within −20° to 45° and keeps the Aim at target', () => {
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    const model = newSectorModel([]);
+    state.map.antennaModels = [model];
+    Object.assign(tx.antenna, { modelId: model.id, aimAtId: rx.id });
+    const onChange = vi.fn((patch: Partial<typeof tx>) => { Object.assign(tx, patch); return undefined; });
+    const tilt = renderInput(() => CommitField(commitField(sensorCard(state, tx, onChange), 'Downtilt')));
+    for (const value of ['-20.1', '45.1']) {
+      tilt.type(value);
+      tilt.blur();
+      expect(tilt.invalid()).toBe(true);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    for (const value of ['-20', '45']) {
+      tilt.type(value);
+      tilt.key('Enter');
+      expect(tilt.invalid()).toBeUndefined();
+      expect(tx.antenna.downtiltDeg).toBe(Number(value));
+    }
+    expect(tx.antenna.aimAtId).toBe(rx.id);
+  });
+
+  it('applies the same one-shot tilt from the map card and the Pointing table', () => {
+    const state = freshDefaultState();
+    const model = newSectorModel([]);
+    const [tx, rx] = state.map.sensors;
+    state.map.antennaModels = [model];
+    state.map.useTerrainElevation = false;
+    tx.aglM = 30;
+    Object.assign(rx, offsetLatLon(tx, 100, 0), { aglM: 10 });
+    Object.assign(tx.antenna, { modelId: model.id, aimAtId: rx.id });
+    const onChange = vi.fn((patch: Partial<typeof tx>) => {
+      Object.assign(tx, patch);
+      return undefined;
+    });
+    const card = renderWithState(() => sensorCard(state, tx, onChange));
+    let map = state.map;
+    const table = renderWithState(() => AntennasTab({ map, groundAt: flat, setMap: (update) => { map = update(map); } }));
+    const row = () => {
+      const element = findElement<{ sensor: typeof tx; commit: unknown }>(table(), (child) => child.props.sensor?.id === tx.id && !!child.props.commit)!;
+      return (element.type as (props: typeof element.props) => ReactNode)(element.props);
+    };
+    const clickTilt = (tree: ReactNode) => {
+      const control = findElement<ComponentProps<typeof TiltTowardTarget>>(tree, (child) => child.type === TiltTowardTarget)!;
+      const button = findElement<ComponentProps<'button'>>(TiltTowardTarget(control.props), (child) => child.type === 'button')!;
+      button.props.onClick!({} as never);
+    };
+    clickTilt(row());
+    clickTilt(card());
+    expect(tx.antenna.downtiltDeg).toBe(11.3);
+    expect(map.sensors[0].antenna.downtiltDeg).toBe(tx.antenna.downtiltDeg);
+    expect(tx.antenna.aimAtId).toBe(rx.id);
+    expect(map.sensors[0].antenna.aimAtId).toBe(rx.id);
+    rx.aglM = 30;
+    expect(commitField(row(), 'Downtilt').value).toBe(11.3);
+    expect(commitField(card(), 'Downtilt').value).toBe(11.3);
   });
 
   it('keeps the linked transmitter in place when Calculator distance is untouched', () => {

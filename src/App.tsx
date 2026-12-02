@@ -210,7 +210,7 @@ function App() {
         <div className="content">
           {view === 'calculator' && <CalculatorView state={state} setState={setState} setInput={setInput} editInput={editInput} result={result} link={link} objective={objective} setObjective={setObjective} profileSource={{ groundAt, useTerrainElevation: state.map.useTerrainElevation, ensureBox: elevation.ensureBox, ensureBuildings: withBuildingsOn ? buildings.ensurePaths : undefined }} />}
           {view === 'workspace' && <Suspense fallback={<p className="muted">Loading map…</p>}><MapWorkspace replacement={replacement} mapSession={mapSession} state={state} setState={setState} elevation={elevation} buildings={buildings} pin={pin} setPin={setPin} onOpenAntennas={() => setView('antennas')} /></Suspense>}
-          {view === 'antennas' && <Suspense fallback={<p className="muted">Loading antennas…</p>}><AntennasTab map={state.map} setMap={(update) => setState((current) => ({ ...current, map: update(current.map) }))} onOpenWorkspace={() => setView('workspace')} /></Suspense>}
+          {view === 'antennas' && <Suspense fallback={<p className="muted">Loading antennas…</p>}><AntennasTab map={state.map} groundAt={groundAt} setMap={(update) => setState((current) => ({ ...current, map: update(current.map) }))} onOpenWorkspace={() => setView('workspace')} /></Suspense>}
           {view === 'distance' && <DistanceView state={viewState} setState={setState} />}
           {view === 'gain' && <GainView state={viewState} setState={setState} />}
           {view === 'placement' && <PlacementView state={viewState} setState={setState} objective={objective} />}
