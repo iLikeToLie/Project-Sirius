@@ -44,10 +44,20 @@ export function pairVerdict(p: Pick<PairResult, 'elevationKnown' | 'result'>, rx
   return verdict(p.result.receivedPowerDbm, rx.interferenceThresholdDbm, marginDb);
 }
 
+/** Rank usable interferers by received power and keep unusable paths available for inspection. */
+export function rankInterferers(pairs: PairResult[], rxId: string): { known: PairResult[]; unknown: PairResult[] } {
+  const known: PairResult[] = [], unknown: PairResult[] = [];
+  for (const p of pairs) {
+    if (p.rxId !== rxId || p.intended) continue;
+    if (p.elevationKnown && p.result.valid && Number.isFinite(p.result.receivedPowerDbm)) known.push(p);
+    else unknown.push(p);
+  }
+  known.sort((a, b) => b.result.receivedPowerDbm - a.result.receivedPowerDbm || a.txName.localeCompare(b.txName) || a.txId.localeCompare(b.txId));
+  return { known, unknown };
+}
+
 export function assessReceiver(map: MapScenario, rx: Sensor, pairs: PairResult[]): ReceiverAssessment {
-  const interferers = pairs.filter((p) => p.rxId === rx.id && !p.intended);
-  const known = interferers.filter((p) => p.elevationKnown && p.result.valid && Number.isFinite(p.result.receivedPowerDbm))
-    .sort((a, b) => b.result.receivedPowerDbm - a.result.receivedPowerDbm || a.txName.localeCompare(b.txName) || a.txId.localeCompare(b.txId));
+  const { known, unknown } = rankInterferers(pairs, rx.id);
   const aggregate = usesAggregate(map, rx);
   const total = sumDbm(known.map((p) => p.result.receivedPowerDbm));
   const interferenceDbm = aggregate ? total : known[0]?.result.receivedPowerDbm ?? -Infinity;
@@ -68,7 +78,7 @@ export function assessReceiver(map: MapScenario, rx: Sensor, pairs: PairResult[]
     limitDbm: rx.interferenceThresholdDbm - marginDb, interferenceDbm,
     status: verdict(interferenceDbm, rx.interferenceThresholdDbm, marginDb),
     contributors: known.map((p, i) => ({ txId: p.txId, powerDbm: p.result.receivedPowerDbm, share: weights[i] / weightSum })),
-    unknownPaths: interferers.filter((p) => !p.elevationKnown).length,
+    unknownPaths: unknown.filter((p) => !p.elevationKnown).length,
     links,
   };
 }

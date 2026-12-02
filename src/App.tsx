@@ -13,7 +13,7 @@ import { CalculatorAnalysisPanel } from './components/calculator/CalculatorAnaly
 import { calculatorDetails, formatLinearPower, formatLinkBudget } from './lib/calculatorExtras';
 import { normalizeState, validateImport } from './lib/state';
 import { CommitField, NumberField, ReadoutTile, StatusBadge, statusTone } from './components/ui';
-import { activeLinkDetails, activePair, applyInputEdit, type LinkPin } from './lib/activeLink';
+import { activeLinkDetails, activePair, applyInputEdit, pinForEdit, type LinkPin } from './lib/activeLink';
 import { resolveDesiredTxs } from './lib/sensors';
 import { debouncedSave } from './lib/debouncedSave';
 import { useBuildingTiles } from './components/map/useBuildingTiles';
@@ -63,7 +63,7 @@ function App() {
   useEffect(() => { if (withBuildingsOn) buildings.ensurePaths(sensorPaths(state.map.sensors), false); }, [state.map.sensors, withBuildingsOn, buildings.ensurePaths]);
   // The Calculator's active link needs sensor ground heights even when the map is not open.
   useEffect(() => { if (state.map.useTerrainElevation) elevation.ensure(state.map.sensors); }, [state.map.sensors, state.map.useTerrainElevation, elevation.ensure]);
-  // Every view reads the active link's inputs: the selected receiver and its strongest desired transmitter.
+  // Every view reads the active link's inputs.
   // A transmitter the user is editing stays the active one even if the edit would re-rank the links.
   const [pin, setPin] = useState<LinkPin | null>(null);
   useEffect(() => setPin(current => current?.rxId === state.map.selectedId ? current : null), [state.map.selectedId]);
@@ -94,7 +94,7 @@ function App() {
 
   const editInput = <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]): string | undefined => {
     const shown = activePair(state.map, groundAt, state.inputs, pin);
-    const held: LinkPin | null = shown ? { rxId: shown.rx.id, txId: shown.tx.id, scope: key === 'distanceM' ? 'pair' : pin?.scope } : null;
+    const held = pinForEdit(state.map, groundAt, shown, key === 'distanceM' ? 'pair' : pin?.scope);
     const edited = applyInputEdit(state, key, value, groundAt, held);
     if (!edited.ok) return edited.reason;
     setPin(held);

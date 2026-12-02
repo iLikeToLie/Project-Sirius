@@ -7,6 +7,7 @@ import { newSectorModel } from './antenna';
 import { calculateLink } from './rf';
 import type { GroundAt } from './elevation';
 import { offsetLatLon, SG_REFERENCE, toLocalM } from './geo';
+import { assessReceiver, pairVerdict } from './interference';
 import { addSensor, createSensor, evaluatePairs, receiverSummary } from './sensors';
 
 const flat: GroundAt = () => 0;
@@ -89,13 +90,46 @@ describe('active link', () => {
     expect(activeElevationKnown(state(m), missing)).toBe(true);
   });
 
-  it('keeps avoidance lists for later and falls back to the nearest comparison transmitter', () => {
+  it('keeps avoidance lists for later and falls back to the nearest transmitter when all paths are unknown', () => {
     const rx: Sensor = { ...R1, desiredTxIds: [T2.id], objective: 'avoidance' };
-    const m = map([T1, T2, rx], { selectedId: R1.id });
-    expect(activePair(m, flat, DEFAULT_STATE.inputs)?.tx.id).toBe(T1.id);
+    const m = map([T1, { ...T2, powerDbm: T2.powerDbm + 30 }, rx], { selectedId: R1.id, useTerrainElevation: true });
+    const missing: GroundAt = () => null;
+    expect(activePair(m, missing, DEFAULT_STATE.inputs)?.tx.id).toBe(T1.id);
     expect(zoneReceiver(m, T2.id, flat)?.reason).toBe('nearest');
     expect(activePair({ ...m, sensors: [T1, T2, { ...rx, objective: 'desired' }] }, flat, DEFAULT_STATE.inputs)?.tx.id).toBe(T2.id);
     expect(rx.desiredTxIds).toEqual([T2.id]);
+  });
+
+  it('ranks avoidance paths after channel rejection and updates the active pair after an ACR edit', () => {
+    const near = { ...T1, frequencyGhz: 2.7 };
+    const far = { ...T2, frequencyGhz: 2.6 };
+    const rx: Sensor = { ...R1, frequencyGhz: 2.6, acrDb: 40, objective: 'avoidance' };
+    const m = map([near, far, rx], { selectedId: rx.id });
+    const shared = DEFAULT_STATE.inputs;
+    const pairs = evaluatePairs(m, shared, flat);
+    expect(pairs[0].distanceM).toBeLessThan(pairs[1].distanceM);
+    expect(pairs[0].rejectionDb).toBe(40);
+    expect(activePair(m, flat, shared, null, pairs)?.tx.id).toBe(far.id);
+    expect(activeInputs(state(m), flat).txId).toBe(far.name);
+    expect(activePair(m, flat, shared, { rxId: rx.id, txId: near.id, scope: 'pair' })?.tx.id).toBe(near.id);
+
+    const retuned = { ...m, sensors: [near, far, { ...rx, acrDb: 0 }] };
+    expect(activePair(retuned, flat, shared)?.tx.id).toBe(near.id);
+    const desired = { ...m, sensors: [near, far, { ...rx, objective: 'desired' as const, desiredTxIds: [near.id] }] };
+    expect(activePair(desired, flat, shared)?.tx.id).toBe(near.id);
+  });
+
+  it('uses the strongest contributor when each path passes but aggregate interference exceeds the threshold', () => {
+    const rx: Sensor = { ...R1, objective: 'avoidance', interferenceThresholdDbm: -100, protectionMarginDb: 0 };
+    const m = map([T1, T2, rx], { selectedId: rx.id });
+    const shared = DEFAULT_STATE.inputs;
+    const powers = [-102, -101];
+    const initial = evaluatePairs(m, shared, flat);
+    m.sensors = [T1, T2].map((tx, i) => ({ ...tx, powerDbm: tx.powerDbm + powers[i] - initial[i].result.receivedPowerDbm })).concat(rx);
+    const pairs = evaluatePairs(m, shared, flat);
+    expect(pairs.map(p => pairVerdict(p, rx, 0))).toEqual(['Below interference threshold', 'Below interference threshold']);
+    expect(assessReceiver(m, rx, pairs).status).toBe('Possible interference');
+    expect(activePair(m, flat, shared, null, pairs)?.tx.id).toBe(T2.id);
   });
 
   it('picks the active pair from the selection', () => {

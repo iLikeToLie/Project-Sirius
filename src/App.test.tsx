@@ -1,15 +1,20 @@
-import { Children, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { Children, isValidElement, type ComponentProps, type MemoExoticComponent, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import App, { CalculatorView } from './App';
 import { freshDefaultState } from './data/defaults';
-import { activeLinkDetails, applyInputEdit } from './lib/activeLink';
+import { activeLinkDetails, applyInputEdit, type LinkPin } from './lib/activeLink';
 import { newSectorModel } from './lib/antenna';
 import { withBuildings } from './lib/buildings';
 import type { GroundAt } from './lib/elevation';
+import { offsetLatLon } from './lib/geo';
 import { calculateLink, formatNumber } from './lib/rf';
 import { assessAll } from './lib/interference';
 import { SelectedSensorCard } from './components/map/SelectedSensorCard';
+import { LinkBudgetDrawer } from './components/map/LinkBudgetDrawer';
+import { MapWorkspace } from './components/map/MapWorkspace';
+import { useBuildingTiles } from './components/map/useBuildingTiles';
+import { useElevationTiles } from './components/map/useElevationTiles';
 import { SensorChannel } from './components/map/SensorChannel';
 import { LinkSettingsCard } from './components/map/LinkSettingsCard';
 import { CommitField } from './components/ui';
@@ -269,6 +274,93 @@ describe('numeric input commits', () => {
     frequency.key('Enter');
     frequency.blur();
     expect(update.mock.calls).toEqual([['frequencyGhz', 0.433]]);
+  });
+});
+
+describe('avoidance link budget', () => {
+  const setup = () => {
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    Object.assign(rx, { name: 'RX-B', objective: 'avoidance', frequencyGhz: 2.6, acrDb: 25, interferenceThresholdDbm: -107 });
+    const near = { ...tx, ...offsetLatLon(rx, 500, 0), name: 'Other-TX2', frequencyGhz: 2.7 };
+    const far = { ...tx, ...offsetLatLon(rx, 2500, 0), id: 'prop-tx', name: 'Prop-TX', frequencyGhz: 2.6 };
+    const unknown = { ...far, ...offsetLatLon(rx, 1500, 0), id: 'unknown-tx', name: 'Unknown TX', powerDbm: 40 };
+    Object.assign(state.map, { sensors: [unknown, near, far, rx], selectedId: rx.id, propagationModel: 'free-space', useTerrainElevation: true, rejectionModel: 'simple' });
+    const groundAt: GroundAt = p => p.lon === unknown.lon ? null : 0;
+    const pairs = evaluatePairs(state.map, state.inputs, groundAt);
+    near.powerDbm += -115.07 - pairs[1].result.receivedPowerDbm;
+    far.powerDbm += -105.02 - pairs[2].result.receivedPowerDbm;
+    return { state, near, far, rx, groundAt };
+  };
+
+  const renderDrawer = (state: AppState, groundAt: GroundAt, pin: LinkPin | null, onPin = vi.fn()) => {
+    const pairs = evaluatePairs(state.map, state.inputs, groundAt);
+    type DrawerProps = ComponentProps<typeof LinkBudgetDrawer>;
+    const Drawer = (LinkBudgetDrawer as MemoExoticComponent<(props: DrawerProps) => ReactNode>).type;
+    let selector: ComponentProps<'select'> | undefined;
+    function Probe() {
+      const tree = Drawer({ state, pairs, assessments: assessAll(state.map, pairs), groundAt, pin, onPin, onEdit: noop, open: true, onToggle: noop, size: null, onResize: noop });
+      selector = findElement<ComponentProps<'select'>>(tree, element => element.type === 'select')?.props;
+      return tree;
+    }
+    const html = renderToStaticMarkup(<Probe />);
+    return { html, selector: selector!, onPin };
+  };
+
+  it('shows RX-B’s strongest path in the Calculator and drawer, orders unknowns last, and pins an interferer', () => {
+    const { state, near, far, rx, groundAt } = setup();
+    const { html, selector, onPin } = renderDrawer(state, groundAt, null);
+    expect(html).toContain('Prop-TX → RX-B · <b>-105.02 dBm</b>');
+    expect(renderCalculator(state, groundAt)).toContain('value="Prop-TX"');
+    expect(html.match(/<option[^>]*>[^<]*<\/option>/g)).toEqual([
+      '<option value="" selected="">Strongest (re-ranks as you edit)</option>',
+      `<option value="${far.id}">Prop-TX</option>`,
+      `<option value="${near.id}">Other-TX2</option>`,
+      '<option value="unknown-tx">Unknown TX (unknown path)</option>',
+    ]);
+    selector.onChange!({ target: { value: near.id } } as never);
+    const pin: LinkPin = { rxId: rx.id, txId: near.id, scope: 'pair' };
+    expect(onPin).toHaveBeenLastCalledWith(pin);
+    expect(renderDrawer(state, groundAt, pin).html).toContain('Other-TX2 → RX-B · <b>-115.07 dBm</b>');
+    selector.onChange!({ target: { value: '' } } as never);
+    expect(onPin).toHaveBeenLastCalledWith(null);
+  });
+
+  it('labels the nearest fallback when every path is unknown', () => {
+    const { state } = setup();
+    const { html } = renderDrawer(state, () => null, null);
+    expect(html).toContain('Nearest (all paths unknown)');
+    expect(html).toContain('Other-TX2 → RX-B');
+  });
+
+  it('uses the same transmitter for Range and keeps a drawer edit on its interferer', () => {
+    const { state, near, far, rx, groundAt } = setup();
+    const setPin = vi.fn();
+    const setState = vi.fn();
+    const renderWorkspace = (pin: LinkPin | null = null) => {
+      let onEdit: ComponentProps<typeof LinkBudgetDrawer>['onEdit'] | undefined;
+      function Workspace() {
+        const elevation = { ...useElevationTiles(), groundAt };
+        const buildings = useBuildingTiles();
+        const tree = MapWorkspace({
+          state, setState, pin, setPin, elevation, buildings,
+        });
+        onEdit = findElement<ComponentProps<typeof LinkBudgetDrawer>>(tree, element => element.type === LinkBudgetDrawer)!.props.onEdit;
+        return tree;
+      }
+      return { html: renderToStaticMarkup(<Workspace />), onEdit: onEdit! };
+    };
+    const strongest = renderWorkspace();
+    expect(strongest.html).toContain('Range of Prop-TX');
+    expect(strongest.html).toContain('<span>Avoidance</span>');
+    expect(strongest.onEdit('transmitPowerDbm', -50)).toBeUndefined();
+    expect(setPin).toHaveBeenLastCalledWith({ rxId: rx.id, txId: far.id, scope: 'pair' });
+    const edited: AppState = setState.mock.lastCall![0];
+    expect(edited.map.sensors.find(s => s.id === far.id)?.powerDbm).toBe(-50);
+    expect(edited.map.sensors.find(s => s.id === near.id)?.powerDbm).toBe(near.powerDbm);
+    Object.assign(state, edited);
+    expect(renderWorkspace(setPin.mock.lastCall![0]).html).toContain('Range of Prop-TX');
+    expect(renderWorkspace().html).toContain('Range of Other-TX2');
   });
 });
 

@@ -5,7 +5,7 @@ import { buildingsOf, flatGround } from '../../lib/buildings';
 import type { GroundAt } from '../../lib/elevation';
 import { calculateLink, formatNumber } from '../../lib/rf';
 import { effectiveObjective, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, separationM, type PairResult } from '../../lib/sensors';
-import { pairVerdict, type ReceiverAssessment } from '../../lib/interference';
+import { pairVerdict, rankInterferers, type ReceiverAssessment } from '../../lib/interference';
 import type { AppState, LinkInputs } from '../../types';
 import { CommitField, Metric, NumberField, StatusBadge, statusTone } from '../ui';
 import { PathProfileChart } from './PathProfileChart';
@@ -71,6 +71,7 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
 
   const rxPairs = useMemo(() => pair ? pairs.filter(p => p.rxId === pair.rx.id) : [], [pair, pairs]);
   const links = useMemo(() => pair ? receiverSummary(rxPairs, pair.rx.id).links : [], [pair, rxPairs]);
+  const interferers = useMemo(() => pair && !links.length ? rankInterferers(rxPairs, pair.rx.id) : null, [pair, links, rxPairs]);
   // An avoidance receiver has no desired links, so its meter shows the shown pair against the interference threshold.
   const avoidance = model?.objective === 'avoidance';
   const meterLinks = useMemo(() => avoidance && pair ? rxPairs.filter((p) => p.txId === pair.tx.id) : links, [avoidance, pair, rxPairs, links]);
@@ -94,6 +95,13 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
   const { inputs, propagation, objective, result, known } = model;
   const assessment = assessments.get(pair.rx.id)!;
   const displayedPair = rxPairs.find(p => p.txId === pair.tx.id);
+  const defaultLinkLabel = interferers && map.selectedId === pair.tx.id ? 'Selected transmitter'
+    : interferers && !interferers.known.length ? 'Nearest (all paths unknown)' : 'Strongest (re-ranks as you edit)';
+  const selectLink = (txId: string) => {
+    if (!txId) { onPin(null); return; }
+    const next = { rxId: pair.rx.id, txId };
+    onPin(interferers ? { ...next, scope: 'pair' } : next);
+  };
   const status = objective === 'avoidance' ? displayedPair ? pairVerdict(displayedPair, pair.rx, assessment.marginDb) : 'Invalid input' : assessment.links.find(l => l.txId === pair.tx.id)?.status ?? result.status;
   const num = <K extends keyof LinkInputs>(key: K) => (v: number) => { onEdit(key, v as LinkInputs[K]); };
   const text = (key: keyof typeof TEXT_LABELS) => (
@@ -174,11 +182,13 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
         <div className="drawer-body" id="drawer-panel-budget" role="tabpanel" aria-labelledby="drawer-tab-budget">
           <div className="drawer-inputs">
             <p className="field-note"><b>{objective === 'desired' ? 'Desired communication' : 'Interference avoidance'}.</b> {objective === 'desired' ? 'Tx and Rx should communicate. Received power above sensitivity with the required fade margin is desirable.' : 'Tx and Rx should remain isolated. Received power below the interference threshold is desirable.'}</p>
-            {(links.length > 1 || displayedPair?.intended === false) && (
+            {(links.length > 1 || displayedPair?.intended === false || interferers) && (
               <label className="field link-pin"><span>Showing link from</span>
-                <select value={pin?.rxId === pair.rx.id && pin.txId === pair.tx.id ? pair.tx.id : ''} onChange={(e) => onPin(e.target.value ? { rxId: pair.rx.id, txId: e.target.value } : null)}>
-                  <option value="">Strongest (re-ranks as you edit)</option>
-                  {displayedPair?.intended === false && <option value={pair.tx.id}>{pair.tx.name} (interferer)</option>}
+                <select value={pin?.rxId === pair.rx.id && pin.txId === pair.tx.id ? pair.tx.id : ''} onChange={(e) => selectLink(e.target.value)}>
+                  <option value="">{defaultLinkLabel}</option>
+                  {interferers?.known.map((p) => <option key={p.txId} value={p.txId}>{p.txName}</option>)}
+                  {interferers?.unknown.map((p) => <option key={p.txId} value={p.txId}>{p.txName} (unknown path)</option>)}
+                  {!interferers && displayedPair?.intended === false && <option value={pair.tx.id}>{pair.tx.name} (interferer)</option>}
                   {links.map((l) => <option key={l.txId} value={l.txId}>{l.txName}</option>)}
                 </select>
               </label>

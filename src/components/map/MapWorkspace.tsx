@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, Expand, Eye, EyeOff, Maximize2, Minus, Plus, Shrink, SlidersHorizontal } from 'lucide-react';
-import { activePair, applyInputEdit, zoneReceiver, type LinkPin } from '../../lib/activeLink';
+import { activePair, applyInputEdit, pinForEdit, zoneReceiver, type LinkPin } from '../../lib/activeLink';
 import { buildingsActive, sensorPaths, withBuildings } from '../../lib/buildings';
 import { coverageStepM, coverageZones } from '../../lib/coverage';
 import { groundForCoverage } from '../../lib/coverageGround';
@@ -157,7 +157,7 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
 
   const editInput = <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]): string | undefined => {
     const shown = activePair(state.map, groundAt, state.inputs, pin);
-    const held = shown ? { rxId: shown.rx.id, txId: shown.tx.id, scope: pin?.scope } : null;
+    const held = pinForEdit(state.map, groundAt, shown, pin?.scope);
     const edited = applyInputEdit(state, key, value, groundAt, held);
     if (!edited.ok) return edited.reason;
     setPin(held);
@@ -186,7 +186,7 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
     return next === m.sensors ? m : { ...m, sensors: next, selectedId: sensor.id };
   });
 
-  // Zones belong to the selected transmitter, or the selected receiver's strongest desired transmitter.
+  // Zones belong to the selected transmitter, or the selected receiver's active transmitter.
   const zoneTx = useMemo(() => (selected?.role === 'tx' ? selected : selected ? activePair(liveMap, groundAt, state.inputs, pin, pairs)?.tx : sensors.find(s => s.role === 'tx') ?? null), [selected, liveMap, groundAt, state.inputs, pin, pairs]);
   const zone = useMemo(() => (zoneTx ? zoneReceiver(liveMap, zoneTx.id, groundAt) : null), [zoneTx, liveMap, groundAt]);
   const referenceRx = referenceReceiver(liveMap, selected, zone?.rx ?? null);

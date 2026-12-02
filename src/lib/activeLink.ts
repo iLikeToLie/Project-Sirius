@@ -3,6 +3,7 @@ import type { CalculatorSettings, LinkInputs, MapScenario, Sensor } from '../typ
 import { buildingsOf } from './buildings';
 import type { GroundAt } from './elevation';
 import { toLatLon, toLocalM } from './geo';
+import { rankInterferers } from './interference';
 import { solveTxAlongBearing } from './linkGeometry';
 import { applyAimTracking, findModel, OMNI_MODEL_ID, ZERO_PATTERN_LOSS } from './antenna';
 import { evaluatePairs, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
@@ -12,8 +13,14 @@ export interface LinkState { inputs: LinkInputs; map: MapScenario }
 
 type Pair = { tx: Sensor; rx: Sensor };
 
-/** Keep a transmitter active across edits. Matrix pins use pair scope to include interferers. */
+/** Keep a transmitter active across edits. Pair scope includes interferers. */
 export interface LinkPin { rxId: string; txId: string; scope?: 'pair' }
+
+export function pinForEdit(map: MapScenario, groundAt: GroundAt, pair: Pair | null, scope?: LinkPin['scope']): LinkPin | null {
+  if (!pair) return null;
+  const { tx, rx } = pair;
+  return { rxId: rx.id, txId: tx.id, scope: scope ?? (resolveDesiredTxs(map, rx, groundAt).length === 0 ? 'pair' : undefined) };
+}
 
 const receivers = (map: MapScenario) => map.sensors.filter((s) => s.role === 'rx');
 const nearest = (from: Sensor, candidates: Sensor[], map: MapScenario, groundAt: GroundAt) => candidates.reduce<Sensor | null>((best, s) =>
@@ -21,22 +28,24 @@ const nearest = (from: Sensor, candidates: Sensor[], map: MapScenario, groundAt:
 const servedBy = (map: MapScenario, txId: string, groundAt: GroundAt) => receivers(map).filter((rx) => resolveDesiredTxs(map, rx, groundAt).some((tx) => tx.id === txId));
 
 /**
- * The link the Calculator, sweeps and placements show: the selected receiver's strongest desired pair,
+ * The link the Calculator, sweeps and placements show: the selected receiver's strongest desired pair or interferer,
  * else the selected transmitter's nearest served (or comparison) receiver, else the first receiver's pair.
  */
 export function activePair(map: MapScenario, groundAt: GroundAt, shared: LinkInputs, pin: LinkPin | null = null, pairs?: PairResult[]): Pair | null {
+  const selected = map.sensors.find((s) => s.id === map.selectedId);
   const strongestTx = (rx: Sensor) => {
-    // Matrix pins can inspect any pair; legacy link-selector pins remain in the desired set.
+    // Pair-scoped pins can inspect any pair; desired-link pins remain in the desired set.
     const candidates = pin?.scope === 'pair' ? map.sensors.filter(s => s.role === 'tx') : resolveDesiredTxs(map, rx, groundAt);
     const pinned = pin?.rxId === rx.id ? candidates.find((s) => s.id === pin.txId) : undefined;
     if (pinned) return pinned;
-    const links = receiverSummary(pairs ?? evaluatePairs({
+    const evaluated = pairs ?? evaluatePairs({
       ...map, sensors: map.sensors.filter((s) => s.role === 'tx' || s.id === rx.id),
-    }, shared, groundAt), rx.id).links;
-    const best = links.find((l) => l.elevationKnown) ?? links[0];
+    }, shared, groundAt);
+    const { links } = receiverSummary(evaluated, rx.id);
+    const best = links.find((l) => l.elevationKnown) ?? links[0]
+      ?? (rx.id === selected?.id ? rankInterferers(evaluated, rx.id).known[0] : undefined);
     return map.sensors.find((s) => s.id === best?.txId);
   };
-  const selected = map.sensors.find((s) => s.id === map.selectedId);
   if (pin?.scope === 'pair' && (!selected || selected.id === pin.txId || selected.id === pin.rxId)) {
     const tx = map.sensors.find(s => s.id === pin.txId && s.role === 'tx');
     const rx = map.sensors.find(s => s.id === pin.rxId && s.role === 'rx');
