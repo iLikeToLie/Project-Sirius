@@ -9,6 +9,7 @@ import { SG_BOUNDS } from '../../lib/geo';
 import type { GroundAt } from '../../lib/elevation';
 import type { MapScenario, Sensor, SensorRole } from '../../types';
 import { CommitField, StatusBadge } from '../ui';
+import { downtiltError, TiltTowardTarget } from '../TiltTowardTarget';
 import { SensorChannel } from './SensorChannel';
 import { DEFAULT_RECEIVER_NOISE_FIGURE_DB, noiseFloorDbm } from '../../lib/isolation';
 
@@ -64,6 +65,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
     const rank = (s: Sensor) => desiredIds.includes(s.id) ? 0 : s.role === (sensor.role === 'rx' ? 'tx' : 'rx') ? 1 : 2;
     return rank(a) - rank(b);
   });
+  const aimTarget = aimTargets.find((s) => s.id === antenna.aimAtId);
   const aimAt = (id: string) => {
     const target = map.sensors.find((s) => s.id === id);
     if (target) setAntenna({ aimAtId: id, azimuthDeg: normAzimuth(Math.round(bearingDeg(sensor, target) * 10) / 10) });
@@ -103,8 +105,8 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
           <option value={OMNI_MODEL_ID}>Omni</option>
           {map.antennaModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>{onOpenAntennas && <button type="button" className="link-button" onClick={onOpenAntennas}>Edit models in the Antennas tab</button>}</div>
-        <CommitField label="Latitude" unit="°" value={sensor.lat} preservePrecision onCommit={(v) => num('lat', v, (x) => (x < SG_BOUNDS.minLat || x > SG_BOUNDS.maxLat ? 'Keep within the Singapore map area.' : undefined))} />
-        <CommitField label="Longitude" unit="°" value={sensor.lon} preservePrecision onCommit={(v) => num('lon', v, (x) => (x < SG_BOUNDS.minLon || x > SG_BOUNDS.maxLon ? 'Keep within the Singapore map area.' : undefined))} />
+        <CommitField label="Latitude" unit="°" value={sensor.lat} decimals={6} onCommit={(v) => num('lat', v, (x) => (x < SG_BOUNDS.minLat || x > SG_BOUNDS.maxLat ? 'Keep within the Singapore map area.' : undefined))} />
+        <CommitField label="Longitude" unit="°" value={sensor.lon} decimals={6} onCommit={(v) => num('lon', v, (x) => (x < SG_BOUNDS.minLon || x > SG_BOUNDS.maxLon ? 'Keep within the Singapore map area.' : undefined))} />
         <CommitField label="Height above ground" unit="m" value={sensor.aglM} onCommit={(v) => num('aglM', v, nonNegative('Height above ground'))} />
         {model
           ? <div className="field"><span>Antenna gain</span><output aria-label="Antenna gain">{formatNumber(effectiveGainDbi(map, sensor))} dBi</output><small>from {model.name}</small></div>
@@ -121,10 +123,14 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
 
       {resolved.kind !== 'omni' && <div className="form-grid two antenna-sector" aria-label="Sector antenna">
         <CommitField ariaLabel="Antenna azimuth" label="Azimuth" unit="°" value={antenna.azimuthDeg} help="From north, clockwise" onCommit={v => { setAntenna({ azimuthDeg: normAzimuth(v), aimAtId: null }); return undefined; }} />
+        <CommitField ariaLabel="Antenna downtilt" label="Downtilt" unit="°" value={antenna.downtiltDeg}
+          onCommit={v => downtiltError(v) ?? setAntenna({ downtiltDeg: v })} />
         <label className="field"><span>Aim at</span><select aria-label="Aim antenna at" value={antenna.aimAtId ?? ''} onChange={e => { if (e.target.value) aimAt(e.target.value); else setAntenna({ aimAtId: null }); }}>
           <option value="">{antenna.aimAtId ? 'Not tracking' : 'Choose a sensor…'}</option>
           {aimTargets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select></label>
+        {aimTarget && <TiltTowardTarget sensor={sensor} target={aimTarget} groundAt={groundAt} useTerrain={map.useTerrainElevation}
+          onTilt={v => setAntenna({ downtiltDeg: v })} />}
       </div>}
 
       <SensorChannel sensor={sensor} model={map.rejectionModel} defaultFrequencyGhz={defaultFrequencyGhz} onChange={onChange} />

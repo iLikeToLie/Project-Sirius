@@ -27,7 +27,7 @@ import { LinkSettingsCard } from './LinkSettingsCard';
 import { SelectedSensorCard } from './SelectedSensorCard';
 import { SensorListCard } from './SensorListCard';
 import { useMediaQuery } from './mediaQuery';
-import { type Basemap, type MapLink, type MapView, SensorMap, type SensorMapHandle } from './SensorMap';
+import { type Basemap, type MapLink, type MapSession, type MapView, SensorMap, type SensorMapHandle } from './SensorMap';
 import type { BuildingTiles } from './useBuildingTiles';
 import type { useElevationTiles } from './useElevationTiles';
 
@@ -46,7 +46,7 @@ function zoomForCell(cellM: number, lat: number) {
   return Math.min(14, Math.max(10, Math.ceil(Math.log2(metresPerPixelZ0 / cellM))));
 }
 
-export function MapWorkspace({ state, setState, elevation, buildings, pin, setPin, onOpenAntennas }: { onOpenAntennas?: () => void; state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>>; elevation: Elevation; buildings: BuildingTiles; pin: LinkPin | null; setPin: (pin: LinkPin | null) => void }) {
+export function MapWorkspace({ state, setState, elevation, buildings, pin, setPin, onOpenAntennas, replacement, mapSession }: { replacement: number; mapSession: React.MutableRefObject<MapSession>; onOpenAntennas?: () => void; state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>>; elevation: Elevation; buildings: BuildingTiles; pin: LinkPin | null; setPin: (pin: LinkPin | null) => void }) {
   const handle = useRef<SensorMapHandle | null>(null);
   const [view, setView] = useState<MapView | null>(null);
   const [draft, setDraft] = useState<Record<string, LatLon>>({});
@@ -186,19 +186,22 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
   const drawerPin = useCallback((p: LinkPin | null) => { if (p) drawerHandlers.current.select(p.rxId); drawerHandlers.current.setPin(p); }, []);
   const drawerState = useMemo(() => ({ ...state, map: liveMap }), [state, liveMap]);
 
-  const addAtCentre = () => setMap((m) => {
-    const centre = view?.center ?? m.sensors[0] ?? { lat: 1.3521, lon: 103.8198 };
-    // Step outward from the centre so a new sensor never lands on top of another one.
-    const metresPerPixel = view ? (toLocalM(view.northEast).xM - toLocalM(view.southWest).xM) / view.width : 1;
-    let at: LatLon = { lat: centre.lat, lon: centre.lon };
-    for (let k = 1; m.sensors.some((s) => Math.hypot(toLocalM(s).xM - toLocalM(at).xM, toLocalM(s).yM - toLocalM(at).yM) < 40 * metresPerPixel); k += 1) {
-      at = offsetLatLon(centre, Math.cos(k * 2.4) * 60 * metresPerPixel * Math.sqrt(k), Math.sin(k * 2.4) * 60 * metresPerPixel * Math.sqrt(k));
-    }
-    const role = m.sensors.some((s) => s.role === 'tx') ? 'rx' : 'tx';
-    const sensor = createSensor(m.sensors, role, at, state.inputs);
-    const next = addSensor(m.sensors, sensor);
-    return next === m.sensors ? m : { ...m, sensors: next, selectedId: sensor.id };
-  });
+  const addAtCentre = () => {
+    const currentView = handle.current?.getView() ?? view;
+    setMap((m) => {
+      const centre = currentView?.center ?? m.sensors[0] ?? { lat: 1.3521, lon: 103.8198 };
+      // Step outward from the centre so a new sensor never lands on top of another one.
+      const metresPerPixel = currentView && currentView.width > 0 ? (toLocalM(currentView.northEast).xM - toLocalM(currentView.southWest).xM) / currentView.width : 1;
+      let at: LatLon = { lat: centre.lat, lon: centre.lon };
+      for (let k = 1; m.sensors.some((s) => Math.hypot(toLocalM(s).xM - toLocalM(at).xM, toLocalM(s).yM - toLocalM(at).yM) < 40 * metresPerPixel); k += 1) {
+        at = offsetLatLon(centre, Math.cos(k * 2.4) * 60 * metresPerPixel * Math.sqrt(k), Math.sin(k * 2.4) * 60 * metresPerPixel * Math.sqrt(k));
+      }
+      const role = m.sensors.some((s) => s.role === 'tx') ? 'rx' : 'tx';
+      const sensor = createSensor(m.sensors, role, at, state.inputs);
+      const next = addSensor(m.sensors, sensor);
+      return next === m.sensors ? m : { ...m, sensors: next, selectedId: sensor.id };
+    });
+  };
 
   // Zones belong to the selected transmitter, or the selected receiver's active transmitter.
   const zoneTx = useMemo(() => (selected?.role === 'tx' ? selected : selected ? activePair(liveMap, groundAt, state.inputs, pin, pairs)?.tx : sensors.find(s => s.role === 'tx') ?? null), [selected, liveMap, groundAt, state.inputs, pin, pairs]);
@@ -314,7 +317,8 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
   useEffect(() => ensureBuildingsFor(multiRequest?.request.rayBuildings), [multiRequest?.request.rayBuildings]);
   const multi = useMultiFieldWorker(multiRequest?.request ?? null, multiRequest?.key ?? coverageLayer);
   const free = useZoneWorker(coverageLayer === 'range' && !terrain ? zoneRequest?.request ?? null : null, `${coverageLayer}|${terrain}|${zoneRequest?.key}`);
-  const coverage = useCoverageWorker(coverageLayer === 'range' ? coverageRequest : null, `${coverageLayer}|${terrain}|${zoneRequest?.key}`);
+  const coverageKey = `${coverageLayer}|${terrain}|${zoneRequest?.key}|${coverageRequest?.radials}`;
+  const coverage = useCoverageWorker(coverageLayer === 'range' ? coverageRequest : null, coverageKey);
   // Band edges are only drawn without the gradient; skip tracing them otherwise.
   const bands = coverageLayer === 'placement' || coverageStyle !== 'gradient';
   // Reclassifying after a rename or a threshold edit often paints the same map; keep the old result then so the map is not repainted.
@@ -324,7 +328,7 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
         : referenceRx ? interferenceZones(liveMap, referenceRx, multiRequest.request.raster, multi.result, bands) : null : null
     : terrain ? coverage.result && coverageRequest && zoneRequest ? coverageZones(coverage.result, coverageRequest, zoneRequest.request.ground, bands) : null : free.result,
   [coverageLayer, placement, multi.result, multi.resultKey, multiRequest, referenceRx, liveMap, terrain, coverage.result, coverageRequest, zoneRequest, free.result, bands, overEirpLimit]), sameZoneResult);
-  const refining = coverageLayer !== 'range' ? multi.refining : terrain ? coverage.refining : free.refining;
+  const { refining, failed, retry } = coverageLayer !== 'range' ? multi : terrain ? coverage : free;
   const objective = coverageLayer === 'interference' ? 'avoidance' : zone ? effectiveObjective(liveMap, zone.rx) : map.defaultObjective;
   // Rings are free-space reference ranges, so they would mislead once terrain diffraction is on.
   // Keyed on the ranges rather than the whole request, so panning does not rebuild the ring labels.
@@ -422,6 +426,7 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
       style={typeof drawerSize === 'number' ? { '--drawer-h': `${drawerSize}px` } as React.CSSProperties : undefined}
     >
       <SensorMap
+        replacement={replacement} mapSession={mapSession}
         sensors={sensors} antennaModels={map.antennaModels} selectedId={map.selectedId} tones={tones} links={links} zones={zones} rings={rings} basemap={basemap} buildings={withBuildingsOn} onBasemapFallback={() => { setBasemap('onemap'); setBasemapNotice(true); }} frequencyGhz={state.inputs.frequencyGhz} handleRef={handle}
         onSelect={select}
         onDrag={(id, at) => setDraft((d) => ({ ...d, [id]: at }))}
@@ -459,6 +464,10 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
         {withBuildingsOn && buildings.status === 'offline' && <span className="map-notice" role="status">Some building tiles failed to load: those buildings are missing.</span>}
         {withBuildingsOn && buildings.status === 'loading' && <span className="refining" role="status">Loading buildings…</span>}
         {refining && <span className="refining" role="status">Refining coverage…</span>}
+        {failed && <div className="tool-group">
+          <span className="map-notice" role="status">Coverage failed</span>
+          <button type="button" className="tool" onClick={retry}>Retry</button>
+        </div>}
       </div>
 
       <CoverageLegend objective={objective} showAll={showAll} onShowAll={setShowAll} terrain={terrain} range={zones?.range} coverageStyle={coverageStyle} onCoverageStyle={setCoverageStyle} coverageLayer={coverageLayer} onCoverageLayer={setCoverageLayer} referenceName={referenceRx?.name} aggregate={referenceRx ? usesAggregate(liveMap, referenceRx) : false} placementName={selected?.role === 'tx' ? selected.name : undefined} eirpOverageDb={eirpOverageDb} sharedLossDb={sharedManualLossDb(state.inputs)} onOpenLinkSettings={openLinkSettings} victimNames={placement?.victims.map(v => v.rx.name)} servedNames={placement?.served.map(s => s.rx.name)} />
@@ -475,7 +484,13 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
         <SelectedSensorCard
           sensor={selected} map={liveMap} pairs={pairs} assessments={assessments} groundAt={groundAt} defaultFrequencyGhz={state.inputs.frequencyGhz} eirpLimitDbm={eirpLimitDbm}
           zoneInfo={zoneTx && zone ? { txName: zoneTx.name, rxName: zone.rx.name, reason: zone.reason, aglM: zone.rx.aglM, linkedRxIds } : null}
-          onChange={(patch) => { updateSensor(selected.id, patch); return undefined; }}
+          onChange={(patch) => {
+            updateSensor(selected.id, patch);
+            const lat = patch.lat ?? selected.lat;
+            const lon = patch.lon ?? selected.lon;
+            if (lat !== selected.lat || lon !== selected.lon) handle.current?.panTo({ lat, lon });
+            return undefined;
+          }}
           onRoleChange={(role) => setMap((m) => ({ ...m, sensors: changeRole(m.sensors, selected.id, role) }))}
           onOpenAntennas={onOpenAntennas}
           onZonesFor={(rxId) => setMap((m) => ({ ...m, zonesForRxId: rxId }))}

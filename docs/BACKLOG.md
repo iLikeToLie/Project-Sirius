@@ -123,15 +123,34 @@ Five simulated users (co-site planner, campus point-to-point engineer, event rad
 
 - **Done in web 1.15.1:** untouched number fields no longer rewrite rounded values (coordinates, shared frequency, azimuth, Calculator distance); full precision for coordinates and channel inputs; avoidance receivers show their strongest interferer; Reset, Import and sensor delete confirm; "No feasible power" wording and a pattern-loss warning on the transmitter power range.
 - **Done in web 1.16.0:** the linked Calculator takes its objective and verdict from the workspace (the toggle edits the receiver); a plain-language result summary; one scenario-wide EIRP limit (existing `calculator.eirpLimit*` fields) caps the power range and Solve and blocks Recommended placements; the Placement layer checks served-link C/I; shared-loss total chip; mitigation order and impractical-separation text; copied budget adds EIRP, positions and clearance; stepped-mask Offset defined.
-- **Planned for 1.17.0:**
-  - Fit the map to the sensors on load and import.
-  - A one-shot "Set downtilt toward target", with downtilt on the map card.
-  - A Guide glossary and sticky mobile navigation.
-  - Placements on phones: sticky Rank and Scenario columns, readable labels, and an optional view sorted by received-power rank.
-  - Sweep reference lines, and fixes for the matrix overflow and the landscape header.
-  - A loading and retry state for Solve range.
-- **To reproduce first:**
-  - The Range layer may draw a stale worker result after a source or pointing change (Codex review).
-  - Sector beam wedge not seen.
+- **Done in web 1.17.0:** map fit on load and import (camera kept across tabs), pan to a typed off-screen position, 6-decimal coordinates; downtilt on the map card and Tilt toward target; Guide glossary; sticky phone navigation and compact landscape header; phone Placements table (sticky columns, readable labels, rank sort view); sweep Required level line and dash styles; scrollable matrix; coverage worker recovery with Retry; Solve range loading status and Retry.
+- **Investigated in 1.17.0:** the "stale Range" report is the deliberate reprojection of the last result while a new one computes (Refining is shown), so it stays. The only persistent stale case, a worker failure, is fixed. Still to reproduce:
+  - The sector beam wedge was not seen.
   - The last edit may be lost when the page closes quickly.
-- **Cosmetic:** a dragged sensor now shows every stored decimal of its coordinates. Consider showing six decimals; this is safe now that untouched fields are not committed.
+- **Done in 1.17.0 (cosmetic):** latitude and longitude show six decimals.
+
+## 13. Calculator: standalone or linked to the workspace — planned for web 1.18.0
+
+- **Request (user, 2 Dec 2026):** the Calculator should not sync to the Link workspace automatically. Today it always shows, and edits, the workspace's active pair whenever the map has a transmitter and a receiver, which the default scenario does. The user wants it usable either as an extension tab of the workspace or as a standalone calculator, with buttons that pull settings from, or push them to, the workspace.
+- **Current behaviour (code):**
+  - `activeLinkDetails` (`src/lib/activeLink.ts`) uses the active map pair whenever one exists.
+  - Linked inputs are read-only or write through to the sensors (`applyInputEdit`).
+  - Since 1.16.0 the objective toggle also writes to the receiver.
+  - `state.inputs` doubles as the workspace's shared settings (frequency and the shared polarization, environment and Other losses) and as the Calculator's manual inputs.
+- **Proposed design:**
+  - **Mode switch** in the Calculator header: **Standalone** or **Linked to workspace** (showing the pair name).
+    - Linked keeps today's behaviour.
+    - Standalone shows no pair, makes every input editable, uses the manual objective toggle, and never writes to the map.
+  - **Separate standalone inputs.** Standalone needs its own input set, for example `calculator.standalone: LinkInputs` plus the manual channel and noise settings. Without it, editing the standalone Calculator would change the workspace's shared frequency and losses. This needs a schema bump to 11, with older files migrating to their current behaviour.
+  - **Pull from workspace** (Standalone): copy the active pair's resolved values into the standalone inputs as a frozen snapshot:
+    - power, gains (including pattern loss), cable losses, distance, frequency, sensitivity, thresholds and fade target;
+    - the map-derived diffraction, rejection, polarization and pattern losses, folded into a labelled "derived from workspace" Other loss;
+    - the objective, from the pair's role.
+
+    Show which pair it came from and when.
+  - **Push to workspace** (Standalone): write the editable fields back to the chosen Tx and Rx sensors, after a confirmation that lists each change (old → new). These fields are Tx power, Tx and Rx gain where the antenna model is omni, cable losses, sensitivity, interference threshold, fade target, and frequency as a per-sensor override. Distance is pushed only if the user ticks "move Rx along the bearing" (the existing slant-range edit). Derived losses are never pushed. Disable Push when no pair is chosen.
+  - **Sweeps and Placements** follow the Calculator's mode.
+- **Decisions (user, 2 Dec 2026):**
+  1. The Calculator starts in **Standalone**, and the last choice is remembered. The mode is a device-local view preference (`usePref`), not a scenario field, so it applies to every file. The standalone inputs themselves are scenario data (schema 11).
+  2. Pull is a one-off snapshot; it does not follow map changes. Linked mode is the live view.
+  3. Push to a sensor on a directional model writes power, losses and thresholds, and skips the gains with a note.

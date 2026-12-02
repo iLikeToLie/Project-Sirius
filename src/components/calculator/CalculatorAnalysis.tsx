@@ -37,6 +37,11 @@ const pathMessages = {
   'terrain failed': 'Terrain data unavailable',
 };
 
+const bearingPathMessages = {
+  ...pathMessages,
+  'terrain pending': 'Waiting for terrain data',
+};
+
 export function requestPath(a: LatLon, b: LatLon, source: Omit<ProfileSource, 'groundAt'>, retry?: PathIssue) {
   if (!retry || retry === 'buildings failed') source.ensureBuildings?.([[a, b]], Boolean(retry));
   if (source.useTerrainElevation && (!retry || retry === 'terrain failed')) {
@@ -120,8 +125,8 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
   const bearing = solution.bearingSolution;
   const pathIssue = activePathIssue(pair, profileSource);
   const distanceIssue = bearing?.waitingFor;
-  const unavailable = (distanceIssue && pathMessages[distanceIssue])
-    ?? (bearing?.hasPassing ? 'No passing separation extends to the coverage limit'
+  const unavailable = distanceIssue ? `${bearingPathMessages[distanceIssue]} along this bearing`
+    : (bearing?.hasPassing ? 'No passing separation extends to the coverage limit'
       : bearing?.terrainUnavailable && !Number.isFinite(bearing.verifiedToM) ? 'Terrain data is unavailable along this bearing'
       : pair && bearing ? 'No verified separation along this bearing meets the target' : 'Unavailable');
   const eirpReason = (overageDb: number) => overageDb > 0 ? `Exceeds the EIRP limit by ${formatNumber(overageDb)} dB` : undefined;
@@ -176,8 +181,8 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
     <div className="solve-cards">
       <div className="solve-card">
         <h3>{desired ? 'Maximum slant range' : 'Minimum separation'}</h3>
-        <strong>{canApplyDistance ? reading(distanceM, 'm') : unavailable}</strong>
-        <p className="muted">{pair ? 'Along this bearing' : 'Free-space path'}</p>
+        <strong role="status">{canApplyDistance ? reading(distanceM, 'm') : unavailable}</strong>
+        {!distanceIssue && <p className="muted">{pair ? 'Along this bearing' : 'Free-space path'}</p>}
         {canApplyDistance && solution.currentEirpOverageDb > 0 && <p className="field-note warning">Current EIRP is over the limit</p>}
         <RetryPath issue={distanceIssue} tx={pair?.rx} rx={scanEnd} source={profileSource} />
         {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}

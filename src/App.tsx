@@ -12,15 +12,17 @@ import { LimitsSection, ReceiverSection } from './components/calculator/Calculat
 import { CalculatorAnalysisPanel, useCalculatorAnalysisTab } from './components/calculator/CalculatorAnalysisPanel';
 import { calculatorDetails, formatLinearPower, formatLinkBudget } from './lib/calculatorExtras';
 import { normalizeState, validateImport } from './lib/state';
-import { CommitField, NumberField, ReadoutTile, StatusBadge, statusTone } from './components/ui';
+import { CommitField, NumberField, ReadoutTile, StatusBadge, statusTone, Toggle } from './components/ui';
+import { isBoolean, usePref } from './components/usePref';
 import { activeLinkDetails, applyInputEdit, linkedObjective, linkedStatus, pinForEdit, type LinkPin } from './lib/activeLink';
 import { trackMap } from './lib/antenna';
-import { assessReceiver } from './lib/interference';
+import { assessReceiver, effectiveMarginDb } from './lib/interference';
 import { effectiveObjective, evaluatePairs, resolveDesiredTxs } from './lib/sensors';
 import { debouncedSave } from './lib/debouncedSave';
 import { useBuildingTiles } from './components/map/useBuildingTiles';
 import { buildingsActive, sensorPaths, withBuildings } from './lib/buildings';
 import { useElevationTiles } from './components/map/useElevationTiles';
+import type { MapSession } from './components/map/SensorMap';
 import type { AppState, CalculatorSettings, LinkInputs, LinkObjective, PlacementScenario, ScreeningStatus } from './types';
 
 // MapLibre is large; load the map only when the Link workspace opens.
@@ -49,6 +51,8 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
 
 function App() {
   const [state, setState] = useState<AppState>(loadState);
+  const [replacement, setReplacement] = useState(0);
+  const mapSession = useRef<MapSession>({});
   const [scenarioSave] = useState(() => debouncedSave((value: AppState) => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
   }));
@@ -76,7 +80,8 @@ function App() {
     const candidates = pin.scope === 'pair' ? state.map.sensors.filter(s => s.role === 'tx') : rx ? resolveDesiredTxs(state.map, rx, groundAt) : [];
     if (rx?.role !== 'rx' || !candidates.some(s => s.id === pin.txId)) setPin(null);
   }, [pin, state.map, groundAt]);
-  const calculator = view === 'calculator' || view === 'distance' || view === 'gain' ? state.calculator : undefined;
+  const showsSweep = view === 'distance' || view === 'gain';
+  const calculator = view === 'calculator' || showsSweep ? state.calculator : undefined;
   const readsObjective = view === 'calculator' || view === 'placement';
   const linkMap = useMemo(() => readsObjective ? trackMap(state.map) : state.map, [readsObjective, state.map]);
   const link = useMemo(() => activeLinkDetails({ inputs: state.inputs, map: linkMap, calculator }, groundAt, pin),
@@ -90,6 +95,11 @@ function App() {
   }, state.inputs, groundAt) : [], [readsObjective, rx, linkMap, state.inputs, groundAt]);
   const displayedPair = rxPairs.find(path => path.txId === txId);
   const objective = readsObjective && rx ? linkedObjective(linkMap, rx, displayedPair) : state.linkObjective;
+  const sweepAvoidance = showsSweep && (rx
+    ? !resolveDesiredTxs(linkMap, rx, groundAt).some(tx => tx.id === txId)
+    : objective === 'avoidance');
+  const sweepProtectedLimit = sweepAvoidance ? link.inputs.interferenceThresholdDbm
+    - (rx ? effectiveMarginDb(linkMap, rx) : (calculator ?? DEFAULT_CALCULATOR).protectionMarginDb) : undefined;
   const result = useMemo(() => {
     const calculated = displayedPair?.result ?? calculateLink(link.inputs, objective);
     if (view !== 'calculator' || !pair) return calculated;
@@ -154,14 +164,19 @@ function App() {
     setTimeout(() => setSavedFlash(false), 1800);
   };
 
+  const replaceScenario = (next: AppState) => {
+    setPin(null);
+    setState(next);
+    setReplacement(current => current + 1);
+  };
+
   const importJson = async (file?: File) => {
     if (!file) return;
     try {
       const imported = validateImport(JSON.parse(await file.text()));
       if (!imported) throw new Error('Invalid scenario');
       if (!window.confirm(`Replace the current scenario with ${file.name}? Export first to keep a copy.`)) return;
-      setPin(null);
-      setState(imported);
+      replaceScenario(imported);
     } catch {
       window.alert('This file is not a valid Friis RF Planner scenario.');
     }
@@ -169,8 +184,7 @@ function App() {
 
   const resetScenario = () => {
     if (!window.confirm('Reset everything to defaults? This clears Calculator inputs, placement rows, all map sensors and antenna models. Export first to keep a copy.')) return;
-    setPin(null);
-    setState(freshDefaultState());
+    replaceScenario(freshDefaultState());
   };
 
   const nav = [
@@ -183,7 +197,7 @@ function App() {
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark"><Signal size={22} /></div><div><strong>FRIIS RF</strong><span>LINK MISSION CONTROL</span></div></div>
         <span className="version-chip">WEB {pkg.version} · V3 MODEL</span>
-        <nav aria-label="Sections" ref={navRef}>{nav.map(([id, Icon, label, short]) => <button key={id} type="button" className={view === id ? 'active' : ''} aria-current={view === id ? 'page' : undefined} aria-label={label} title={label} onClick={() => setView(id)}><Icon size={16} aria-hidden="true" /><span className="nav-label-full" aria-hidden="true">{label}</span><span className="nav-label-short" aria-hidden="true">{short}</span></button>)}</nav>
+        <nav className="section-nav" aria-label="Sections" ref={navRef}>{nav.map(([id, Icon, label, short]) => <button key={id} type="button" className={view === id ? 'active' : ''} aria-current={view === id ? 'page' : undefined} aria-label={label} title={label} onClick={() => setView(id)}><Icon size={16} aria-hidden="true" /><span className="nav-label-full" aria-hidden="true">{label}</span><span className="nav-label-short" aria-hidden="true">{short}</span></button>)}</nav>
         <div className="sidebar-note"><Activity size={18} /><p><b>Screening model</b><br />Free-space estimates support engineering review; they do not prove harmful interference.</p></div>
         <a className="repo-link" href={REPO_URL} target="_blank" rel="noreferrer"><Github size={18} /> View repository</a>
       </aside>
@@ -202,10 +216,10 @@ function App() {
 
         <div className="content">
           {view === 'calculator' && <CalculatorView state={state} setState={setState} setInput={setInput} editInput={editInput} result={result} link={link} objective={objective} setObjective={setObjective} profileSource={{ groundAt, useTerrainElevation: state.map.useTerrainElevation, ensureBox: elevation.ensureBox, ensureBuildings: withBuildingsOn ? buildings.ensurePaths : undefined }} />}
-          {view === 'workspace' && <Suspense fallback={<p className="muted">Loading map…</p>}><MapWorkspace state={state} setState={setState} elevation={elevation} buildings={buildings} pin={pin} setPin={setPin} onOpenAntennas={() => setView('antennas')} /></Suspense>}
-          {view === 'antennas' && <Suspense fallback={<p className="muted">Loading antennas…</p>}><AntennasTab map={state.map} setMap={(update) => setState((current) => ({ ...current, map: update(current.map) }))} onOpenWorkspace={() => setView('workspace')} /></Suspense>}
-          {view === 'distance' && <DistanceView state={viewState} setState={setState} />}
-          {view === 'gain' && <GainView state={viewState} setState={setState} />}
+          {view === 'workspace' && <Suspense fallback={<p className="muted">Loading map…</p>}><MapWorkspace replacement={replacement} mapSession={mapSession} state={state} setState={setState} elevation={elevation} buildings={buildings} pin={pin} setPin={setPin} onOpenAntennas={() => setView('antennas')} /></Suspense>}
+          {view === 'antennas' && <Suspense fallback={<p className="muted">Loading antennas…</p>}><AntennasTab map={state.map} groundAt={groundAt} setMap={(update) => setState((current) => ({ ...current, map: update(current.map) }))} onOpenWorkspace={() => setView('workspace')} /></Suspense>}
+          {view === 'distance' && <DistanceView state={viewState} setState={setState} protectedLimitDbm={sweepProtectedLimit} />}
+          {view === 'gain' && <GainView state={viewState} setState={setState} protectedLimitDbm={sweepProtectedLimit} />}
           {view === 'placement' && <PlacementView state={viewState} setState={setState} objective={objective} />}
           {view === 'guide' && <GuideView />}
         </div>
@@ -406,31 +420,56 @@ function useSweepInputs(inputs: LinkInputs, sweptGain?: 'tx' | 'rx') {
     otherLossDb, sensitivityDbm, interferenceThresholdDbm, fadeMarginTargetDb]);
 }
 
-function DistanceView({ state, setState }: { state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>> }) {
+type SweepViewProps = {
+  state: AppState;
+  setState: React.Dispatch<React.SetStateAction<AppState>>;
+  protectedLimitDbm?: number;
+};
+
+function sweepReferences(inputs: LinkInputs, pointCount: number, protectedLimitDbm?: number) {
+  const levels = [
+    { label: 'Receiver sensitivity', levelDbm: inputs.sensitivityDbm, borderColor: '#b5a1ff', borderDash: [2, 4] },
+    { label: 'Required level', levelDbm: inputs.sensitivityDbm + inputs.fadeMarginTargetDb, borderColor: '#d7ddee', borderDash: [10, 5] },
+    { label: 'Interference threshold', levelDbm: inputs.interferenceThresholdDbm, borderColor: '#ff6b6b', borderDash: [5, 5] },
+  ];
+  if (protectedLimitDbm !== undefined) {
+    levels.push({ label: 'Protected limit', levelDbm: protectedLimitDbm, borderColor: '#f38bd7', borderDash: [9, 4, 2, 4] });
+  }
+  return {
+    datasets: levels.map(({ levelDbm, ...style }) => ({
+      ...style, data: Array<number>(pointCount).fill(levelDbm), pointRadius: 0, borderWidth: 1.5,
+    })),
+    headers: levels.map(({ label }) => `${label} (dBm)`),
+    cells: levels.map(({ levelDbm }) => formatNumber(levelDbm)),
+  };
+}
+
+function DistanceView({ state, setState, protectedLimitDbm }: SweepViewProps) {
   const inputs = useSweepInputs(state.inputs);
   const { distanceSweep: settings } = state;
   const points = useMemo(() => distanceSweep(inputs, settings), [inputs, settings]);
+  const references = sweepReferences(state.inputs, points.length, protectedLimitDbm);
   const setSetting = (key: keyof AppState['distanceSweep'], value: number) => setState((current) => ({ ...current, distanceSweep: { ...current.distanceSweep, [key]: value } }));
   const data = { labels: points.map((p) => p.distanceM), datasets: [
     { label: 'Received power', data: points.map((p) => p.receivedPowerDbm), borderColor: '#ffb347', backgroundColor: 'rgba(255,179,71,.10)', fill: true, tension: .2, pointRadius: 0, borderWidth: 2.5 },
-    { label: 'Receiver sensitivity', data: points.map(() => state.inputs.sensitivityDbm), borderColor: '#72b7ff', borderDash: [7, 6], pointRadius: 0, borderWidth: 1.5 },
-    { label: 'Interference threshold', data: points.map(() => state.inputs.interferenceThresholdDbm), borderColor: '#ff6b6b', borderDash: [7, 6], pointRadius: 0, borderWidth: 1.5 },
+    ...references.datasets,
   ] };
-  return <SweepLayout title={`${state.inputs.scenarioName} · Power vs distance`} description="Sweep Tx-to-Rx separation while all other calculator inputs remain fixed." controls={<><NumberField label="Minimum distance" unit="m" min={0.000001} value={state.distanceSweep.minDistanceM} onChange={(v) => setSetting('minDistanceM', v)} /><NumberField label="Maximum distance" unit="m" min={0.000001} value={state.distanceSweep.maxDistanceM} onChange={(v) => setSetting('maxDistanceM', v)} /><NumberField label="Distance step" unit="m" min={0.000001} value={state.distanceSweep.stepM} onChange={(v) => setSetting('stepM', v)} /><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 1,000</small></div></>} chart={<SweepChart data={data} xTitle="Distance (m)" />} table={<SimpleSweepTable headers={['Distance (m)', 'Received power (dBm)', 'Sensitivity (dBm)', 'Interference threshold (dBm)']} rows={points.slice(0, 20).map((p) => [formatNumber(p.distanceM), formatNumber(p.receivedPowerDbm), formatNumber(state.inputs.sensitivityDbm), formatNumber(state.inputs.interferenceThresholdDbm)])} total={points.length} />} />;
+  return <SweepLayout title={`${state.inputs.scenarioName} · Power vs distance`} description="Sweep Tx-to-Rx separation while all other calculator inputs remain fixed." controls={<><NumberField label="Minimum distance" unit="m" min={0.000001} value={state.distanceSweep.minDistanceM} onChange={(v) => setSetting('minDistanceM', v)} /><NumberField label="Maximum distance" unit="m" min={0.000001} value={state.distanceSweep.maxDistanceM} onChange={(v) => setSetting('maxDistanceM', v)} /><NumberField label="Distance step" unit="m" min={0.000001} value={state.distanceSweep.stepM} onChange={(v) => setSetting('stepM', v)} /><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 1,000</small></div></>} chart={<SweepChart data={data} xTitle="Distance (m)" />} table={<SimpleSweepTable headers={['Distance (m)', 'Received power (dBm)', ...references.headers]} rows={points.slice(0, 20).map((p) => [formatNumber(p.distanceM), formatNumber(p.receivedPowerDbm), ...references.cells])} total={points.length} />} />;
 }
 
-function GainView({ state, setState }: { state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>> }) {
+function GainView({ state, setState, protectedLimitDbm }: SweepViewProps) {
   const { gainSweep: settings } = state;
   const inputs = useSweepInputs(state.inputs, settings.gainToSweep);
   const points = useMemo(() => gainSweep(inputs, settings), [inputs, settings]);
+  const references = sweepReferences(state.inputs, points.length, protectedLimitDbm);
   const setSetting = <K extends keyof AppState['gainSweep']>(key: K, value: AppState['gainSweep'][K]) => setState((current) => ({ ...current, gainSweep: { ...current.gainSweep, [key]: value } }));
   const colors = ['#ffb347', '#72b7ff', '#34d399'];
-  const data = { labels: points.map((p) => p.gainDbi), datasets: [
-    ...state.gainSweep.distancesM.map((distance, curve) => ({ label: `Curve ${curve + 1} · ${distance} m`, data: points.map((p) => p.receivedPowerDbm[curve]), borderColor: colors[curve], pointRadius: 0, borderWidth: 2.3, tension: .15 })),
-    { label: 'Receiver sensitivity', data: points.map(() => state.inputs.sensitivityDbm), borderColor: '#72b7ff', borderDash: [7, 6], pointRadius: 0, borderWidth: 1.5 },
-    { label: 'Interference threshold', data: points.map(() => state.inputs.interferenceThresholdDbm), borderColor: '#ff6b6b', borderDash: [7, 6], pointRadius: 0, borderWidth: 1.5 },
-  ] };
-  return <SweepLayout title={`Power vs ${state.gainSweep.gainToSweep === 'tx' ? 'Tx' : 'Rx'} antenna gain`} description="Compare three distances while sweeping either transmit or receive antenna gain." controls={<><label className="field"><span>Gain to sweep</span><select value={state.gainSweep.gainToSweep} onChange={(e) => setSetting('gainToSweep', e.target.value as 'tx' | 'rx')}><option value="tx">Tx antenna gain</option><option value="rx">Rx antenna gain</option></select></label><NumberField label="Minimum gain" unit="dBi" value={state.gainSweep.minGainDbi} onChange={(v) => setSetting('minGainDbi', v)} /><NumberField label="Maximum gain" unit="dBi" value={state.gainSweep.maxGainDbi} onChange={(v) => setSetting('maxGainDbi', v)} /><NumberField label="Gain step" unit="dB" min={0.000001} value={state.gainSweep.stepDb} onChange={(v) => setSetting('stepDb', v)} /><div className="distance-controls"><span>Comparison distances</span>{state.gainSweep.distancesM.map((distance, index) => <NumberField key={index} label={`Curve ${index + 1}`} unit="m" min={0.000001} value={distance} onChange={(value) => { const distances = [...state.gainSweep.distancesM] as [number, number, number]; distances[index] = value; setSetting('distancesM', distances); }} />)}</div><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 301</small></div></>} chart={<SweepChart data={data} xTitle="Swept gain (dBi)" />} table={<SimpleSweepTable headers={['Gain (dBi)', ...state.gainSweep.distancesM.map((d, i) => `Curve ${i + 1} · ${d} m`)]} rows={points.slice(0, 20).map((p) => [formatNumber(p.gainDbi), ...p.receivedPowerDbm.map((v) => formatNumber(v))])} total={points.length} />} />;
+  const curves = settings.distancesM.map((distance, curve) => ({
+    label: `Curve ${curve + 1} · ${distance} m`, data: points.map((p) => p.receivedPowerDbm[curve]),
+    borderColor: colors[curve], pointRadius: 0, borderWidth: 2.3, tension: .15,
+  }));
+  const data = { labels: points.map((p) => p.gainDbi), datasets: [...curves, ...references.datasets] };
+  return <SweepLayout title={`Power vs ${state.gainSweep.gainToSweep === 'tx' ? 'Tx' : 'Rx'} antenna gain`} description="Compare three distances while sweeping either transmit or receive antenna gain." controls={<><label className="field"><span>Gain to sweep</span><select value={state.gainSweep.gainToSweep} onChange={(e) => setSetting('gainToSweep', e.target.value as 'tx' | 'rx')}><option value="tx">Tx antenna gain</option><option value="rx">Rx antenna gain</option></select></label><NumberField label="Minimum gain" unit="dBi" value={state.gainSweep.minGainDbi} onChange={(v) => setSetting('minGainDbi', v)} /><NumberField label="Maximum gain" unit="dBi" value={state.gainSweep.maxGainDbi} onChange={(v) => setSetting('maxGainDbi', v)} /><NumberField label="Gain step" unit="dB" min={0.000001} value={state.gainSweep.stepDb} onChange={(v) => setSetting('stepDb', v)} /><div className="distance-controls"><span>Comparison distances</span>{state.gainSweep.distancesM.map((distance, index) => <NumberField key={index} label={`Curve ${index + 1}`} unit="m" min={0.000001} value={distance} onChange={(value) => { const distances = [...state.gainSweep.distancesM] as [number, number, number]; distances[index] = value; setSetting('distancesM', distances); }} />)}</div><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 301</small></div></>} chart={<SweepChart data={data} xTitle="Swept gain (dBi)" />} table={<SimpleSweepTable headers={['Gain (dBi)', ...curves.map(({ label }) => label), ...references.headers]} rows={points.slice(0, 20).map((p) => [formatNumber(p.gainDbi), ...p.receivedPowerDbm.map((v) => formatNumber(v)), ...references.cells])} total={points.length} />} />;
 }
 
 function SweepLayout({ title, description, controls, chart, table }: { title: string; description: string; controls: React.ReactNode; chart: React.ReactNode; table: React.ReactNode }) {
@@ -441,14 +480,102 @@ function SimpleSweepTable({ headers, rows, total }: { headers: string[]; rows: s
   return <><div className="panel-heading"><div><p className="eyebrow">DATA PREVIEW</p><h3>First {Math.min(20, total)} of {total} points</h3></div></div><div className="table-scroll"><table><thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div></>;
 }
 
+const PLACEMENT_FIELDS = [
+  ['distanceM', 'Distance (m)'],
+  ['txGainDbi', 'Tx gain (dBi)'],
+  ['rxGainDbi', 'Rx gain (dBi)'],
+  ['txLossDb', 'Tx loss (dB)'],
+  ['rxLossDb', 'Rx loss (dB)'],
+  ['polarizationLossDb', 'Pol. loss (dB)'],
+  ['obstructionLossDb', 'Obstr. loss (dB)'],
+  ['otherLossDb', 'Other loss (dB)'],
+] as const;
+const PLACEMENT_RANK_LABEL = 'Received-power rank (1 = strongest)';
+
 function PlacementView({ state, setState, objective }: { state: AppState; objective: LinkObjective; setState: React.Dispatch<React.SetStateAction<AppState>> }) {
+  const [sortByRank, setSortByRank] = usePref('sortPlacementsByRank', false, isBoolean);
+  const [editingOrder, setEditingOrder] = useState<Map<string, number> | null>(null);
   const rows = useMemo(() => calculatePlacements(state.inputs, state.placements, objective), [state.inputs, state.placements, objective]);
+  const visibleRows = sortByRank ? [...rows].sort((a, b) => editingOrder
+    ? (editingOrder.get(a.id) ?? rows.length) - (editingOrder.get(b.id) ?? rows.length)
+    : (a.rank || rows.length + 1) - (b.rank || rows.length + 1)) : rows;
   const update = (id: string, key: keyof PlacementScenario, value: string | number) => setState((current) => ({ ...current, placements: current.placements.map((row) => row.id === id ? { ...row, [key]: value } : row) }));
-  return <section className="panel placement-panel"><div className="panel-heading"><div><p className="eyebrow">PLACEMENT COMPARISON</p><h2>Compare candidate sites</h2><p className="muted">Uses the calculator's transmit power, frequency, thresholds, fade target, and <b>{objective === 'desired' ? 'desired communication' : 'interference avoidance'}</b> objective. Each row supplies its own gains, distance, and losses.</p></div><span className="version-chip">{rows.length} SCENARIOS</span></div><div className="table-scroll"><table className="placement-table"><thead><tr><th>Rank</th><th>Scenario</th><th>Distance (m)</th><th>Tx gain</th><th>Rx gain</th><th>Tx loss</th><th>Rx loss</th><th>Pol.</th><th>Obstr.</th><th>Other</th><th>Total loss</th><th>Power (dBm)</th><th>Link margin</th><th>Interference margin</th><th>Status</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><span className="rank">{row.rank || '—'}</span></td><td><input aria-label="Scenario name" value={row.name} onChange={(e) => update(row.id, 'name', e.target.value)} /></td>{(['distanceM','txGainDbi','rxGainDbi','txLossDb','rxLossDb','polarizationLossDb','obstructionLossDb','otherLossDb'] as const).map((key) => <td key={key}><input aria-label={key} type="number" value={row[key]} onChange={(e) => update(row.id, key, Number(e.target.value))} /></td>)}<td>{formatNumber(row.totalLossDb)}</td><td className="emphasis">{formatNumber(row.receivedPowerDbm)}</td><td>{formatNumber(row.linkMarginDb)}</td><td>{formatNumber(row.interferenceMarginDb)}</td><td><StatusBadge status={row.status} /></td></tr>)}</tbody></table></div></section>;
+  return (
+    <section className="panel placement-panel">
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">PLACEMENT COMPARISON</p>
+          <h2>Compare candidate sites</h2>
+          <p className="muted">Uses the calculator's transmit power, frequency, thresholds, fade target, and <b>{objective === 'desired' ? 'desired communication' : 'interference avoidance'}</b> objective. Each row supplies its own gains, distance, and losses.</p>
+        </div>
+        <span className="version-chip">{rows.length} SCENARIOS</span>
+      </div>
+      <Toggle label="Sort by received-power rank" checked={sortByRank} onChange={setSortByRank} />
+      <div className="table-scroll placement-scroll" tabIndex={0} role="region" aria-label="Placement comparison">
+        <table className="placement-table">
+          <caption>{PLACEMENT_RANK_LABEL}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="placement-rank" title={PLACEMENT_RANK_LABEL}>Rank</th>
+              <th scope="col" className="placement-scenario">Scenario</th>
+              {PLACEMENT_FIELDS.map(([key, label]) => <th key={key} scope="col">{label}</th>)}
+              <th scope="col">Total loss</th><th scope="col">Power (dBm)</th><th scope="col">Link margin</th>
+              <th scope="col" className="placement-interference-margin">Interference margin</th><th scope="col">Status</th>
+            </tr>
+          </thead>
+          {/* Keep tab order stable while the user moves between fields. Ranks still update live. */}
+          <tbody onFocus={() => {
+            if (sortByRank) setEditingOrder(current => current ?? new Map(visibleRows.map((row, index) => [row.id, index])));
+          }} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setEditingOrder(null);
+          }}>
+            {visibleRows.map(row => (
+              <tr key={row.id}>
+                <td className="placement-rank"><span className="rank">{row.rank || '—'}</span></td>
+                <td className="placement-scenario"><input aria-label={`Scenario name for ${row.name}`} value={row.name} onChange={e => update(row.id, 'name', e.target.value)} /></td>
+                {PLACEMENT_FIELDS.map(([key, label]) => <td key={key}><input aria-label={`${label} for ${row.name}`} type="number" value={row[key]} onChange={e => update(row.id, key, Number(e.target.value))} /></td>)}
+                <td>{formatNumber(row.totalLossDb)}</td>
+                <td className="emphasis">{formatNumber(row.receivedPowerDbm)}</td>
+                <td>{formatNumber(row.linkMarginDb)}</td>
+                <td>{formatNumber(row.interferenceMarginDb)}</td>
+                <td><StatusBadge status={row.status} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+const GLOSSARY = [
+  ['dBm', 'dBm measures power on a logarithmic scale referenced to one milliwatt.', '0 dBm is 1 mW, and 10 dBm is 10 mW.'],
+  ['dBi', 'dBi measures how much an antenna concentrates power in a direction compared with an ideal antenna that radiates equally in all directions.', 'A gain of 3 dBi means about twice the power in that direction.'],
+  ['EIRP', 'Equivalent isotropically radiated power is the power an ideal antenna would need to radiate equally in all directions to match the transmitter’s strength in the direction being considered.', '20 dBm of transmit power, 2 dB of cable loss and 8 dBi of gain give 26 dBm EIRP.'],
+  ['FSPL', 'Free-space path loss is how much a radio signal weakens as it spreads out with no obstacles.', 'A 2.4 GHz signal loses about 80 dB over 100 m in free space.'],
+  ['Receiver sensitivity', 'Receiver sensitivity is the weakest signal the receiver can reliably decode under its specified conditions.', 'With sensitivity of −90 dBm, a signal at −95 dBm is 5 dB too weak.'],
+  ['Fade margin', 'The fade margin target is the extra signal strength you allow for drops in received power.', 'With sensitivity of −90 dBm and a 10 dB fade margin target, aim to receive at least −80 dBm.'],
+  ['Link margin', 'Link margin is how far the predicted received power is above or below receiver sensitivity.', 'Receiving −78 dBm with sensitivity of −90 dBm gives a 12 dB link margin.'],
+  ['Interference threshold', 'The interference threshold is the received power at which the app flags possible interference.', 'An interferer received at −85 dBm crosses a threshold of −90 dBm.'],
+  ['Protected limit / protection margin', 'The protected limit is the interference threshold lowered by the protection margin to leave room for uncertainty.', 'A −90 dBm threshold and a 6 dB protection margin give a protected limit of −96 dBm.'],
+  ['I/N', 'Interference-to-noise ratio compares unwanted received power with the receiver’s noise floor.', 'With a noise floor of −100 dBm, an I/N target of −6 dB gives a threshold of −106 dBm.'],
+  ['C/I', 'Carrier-to-interference ratio compares the power of the desired signal with the power of the interference.', 'A desired signal at −75 dBm and interference at −95 dBm give a C/I of 20 dB.'],
+  ['ACR', 'Adjacent channel rejection is how much a receiver reduces unwanted power from a neighboring channel.', 'With 30 dB of rejection, a neighboring signal at −60 dBm contributes −90 dBm of interference.'],
+  ['XPD', 'Cross-polar discrimination is how much an antenna rejects a signal polarized at right angles to the one it is designed to receive.', 'With 20 dB of XPD, a horizontally polarized signal that would otherwise arrive at −70 dBm contributes −90 dBm to a vertically polarized receiver.'],
+  ['Aggregate vs worst-single interference', 'Aggregate interference adds the powers of all interferers, while worst-single interference uses the strongest one.', 'Two interferers at −100 dBm each give about −97 dBm in aggregate and −100 dBm in worst-single mode.'],
+] as const;
+
+function GuideGlossary() {
+  return <section className="panel guide-glossary" id="glossary" aria-labelledby="glossary-heading" tabIndex={-1}>
+    <h3 id="glossary-heading">Glossary</h3>
+    <dl>{GLOSSARY.map(([term, definition, example]) => <div key={term}>
+      <dt>{term}</dt><dd>{definition}</dd><dd>{example}</dd>
+    </div>)}</dl>
+  </section>;
 }
 
 function GuideView() {
-  return <div className="guide-grid"><section className="panel guide-hero"><p className="eyebrow">WEB {pkg.version} · VERSION 3 MODEL</p><h2>How the calculator works</h2><p>The web app reproduces the Version 3 workbook's free-space link budget, distance sweep, selectable Tx/Rx gain sweep, and placement comparison. Web {pkg.version} includes a Link workspace: a terrain-aware map of Singapore where you place up to twelve sensors (transmitters and receivers), see where terrain and buildings shadow each transmitter's coverage, check every receiver for its desired links and for interference, and find where a transmitter can safely be moved. An Antennas tab adds sector antennas with pattern loss and points each sensor at a bearing or at another sensor. All calculations run locally in your browser.</p><a className="primary-button" href={WORKBOOK_URL}><FileDown size={18} /> Download the source workbook</a></section><section className="panel"><h3>Core equations</h3><div className="formula"><span>Free-space path loss</span><code>32.44 + 20 log₁₀(f MHz) + 20 log₁₀(d km)</code></div><div className="formula"><span>Received power</span><code>Pᵣ = Pₜ + Gₜ + Gᵣ − FSPL − total losses</code></div><div className="formula"><span>Link margin</span><code>Pᵣ − receiver sensitivity</code></div><div className="formula"><span>Interference margin</span><code>interference threshold − Pᵣ</code></div></section><section className="panel"><h3>Objective-based interpretation</h3><ul className="guide-list"><li><b>Desired communication:</b> acceptable when received power is above sensitivity by at least the fade target; the receiver meter shows sensitivity and the required receive level (sensitivity + fade-margin target).</li><li><b>Interference avoidance:</b> possible interference when predicted power meets or exceeds the screening threshold; the receiver meter shows sensitivity, the interference threshold and the protected limit.</li><li>The objective selects the primary status and meter reference. The separate interference verdict reports Marginal interference above the protected limit and below the raw threshold.</li></ul></section><section className="panel"><h3>Calculator layout</h3><p className="muted">Model inputs hold every value you can set, including the receiver&apos;s protection margin, bandwidth and noise figure, Channel and polarization, and the optional EIRP limit (one limit for the whole scenario, also under Link settings; it caps each transmitter’s power range and Solve answers). For a map pair, the settings that belong to the Link workspace are shown read-only. The results rail beside the inputs stays in view and shows the objective status and the interference verdict (Marginal interference is above the protected limit and below the raw threshold), with link margin, headroom to the protected limit, SNR, boresight EIRP, free-space path loss and total losses. Copy link budget copies a plain-text budget. Below, the Analysis panel has five tabs and remembers the last one on this device: Budget (each step of the link budget against the required level or protected limit, and the named loss breakdown), Solve (range, Tx power or gain for a target receive level; linked range recalculates path losses along the current bearing, while manual range, power and gain hold other losses fixed), Clearance (the 60% first Fresnel rule, from a manual obstruction or the active map path profile), Sensitivity (how each input changes objective headroom) and Power &amp; noise (dBm, mW and W, thermal noise, and a threshold from I/N that you can apply). The operating frequency drives free-space path loss; channel centres are used for rejection.</p></section><section className="panel"><h3>Engineering limits</h3><p className="muted">Friis assumes free-space propagation and gains in the direction of the other antenna. The Calculator includes the active pair&apos;s antenna pattern loss in the derived Other loss, using both antenna elevations for the vertical pattern. The Calculator itself does not calculate side-lobe coupling, multipath, rain fade, duty cycle, measured receiver noise, or aggregate interference. The Link workspace applies sector patterns to each pair, the coverage map and the Interference and Placement layers, but not side lobes. Add those effects as justified losses or use a dedicated propagation study.</p></section><section className="panel"><h3>Link workspace: Singapore map</h3><ul className="guide-list"><li><b>Sensors:</b> place up to twelve on the map with + Sensor. Each one is a transmitter or a receiver; switch with the TX/RX toggle. Drag a sensor, nudge it with the arrow keys (Shift for 10 m), or type its latitude and longitude.</li><li><b>Objectives per receiver:</b> each receiver has a set of desired transmitters: Auto (the nearest) unless you tick one or more. Those links are judged for desired communication; every other transmitter it hears is judged for interference.</li><li><b>Antennas:</b> the Antennas tab holds a library of up to twenty-four models. Omni (the built-in default) uses each sensor&apos;s own Gain. A sector model sets its own gain, horizontal and vertical 3 dB beamwidths and front-to-back ratio. Its pattern loss applies to every pair in which a sensor on it is the transmitter or the receiver, to the coverage map (which assumes the receiver points at the transmitter), and to the Interference and Placement layers. Each sensor has an azimuth, a downtilt and an optional Aim at that keeps it pointing at another sensor. On the map, a directional sensor shows a beam wedge; drag its handle or press [ and ] to rotate it. A Custom model is defined by point tables instead of beamwidths: a horizontal cut (bearing from boresight, clockwise, so left and right can differ) and a vertical cut (elevation, positive up), each a list of angle and loss pairs in dB. Edit the numbers in the table, paste values, or drag a handle on the polar plot (loss only; arrow keys nudge a focused handle, Shift for finer steps). Symmetric mirrors horizontal edits about boresight. New model offers a blank sector or an editable copy of a preset: generic, illustrative shapes (sector, panel, Yagi, patch, grid dish, collinear omni), so replace them with manufacturer data. Import file reads a model JSON file or an MSI/Planet pattern file (.msi, .pln, .ant, .txt); Export model and Export library save JSON. The 3 dB beamwidths of a Custom model are measured from its tables. Patterns are two separate cuts combined as the sum of their losses, capped at the front-to-back value, so they are not a full 3-D pattern.</li><li><b>Propagation model:</b> Terrain diffraction (default for new scenarios) adds an ITU-R P.526 Bullington knife-edge loss over the ground profile between each pair, with a 4/3 effective Earth radius; the result is frequency dependent and is added to Other loss. Free space ignores terrain and reproduces web 1.5.0 results.</li><li><b>Objectives:</b> the workspace default (Desired or Avoidance) applies to every receiver unless it has its own override. An avoidance receiver has no desired links; its Rx meter shows the displayed pair against the interference threshold.</li><li><b>Coverage map:</b> select a transmitter (or a receiver, to see its strongest desired transmitter) to draw a radial coverage map where a receiver with the linked receiver&apos;s settings would get an acceptable or weak link, or reach its interference threshold. Terrain shadows it; grey hatching marks unknown ground. In Free space, dashed rings show the reference ranges. With Terrain diffraction, choose Gradient (continuous received power) or Bands (acceptable, weak, interference) in the legend. Show all bands displays both objectives. The Coverage layer tabs switch between Range, Interference (total interference power at the reference receiver; a level exactly at the protected limit counts as safe) and Placement (where the selected transmitter can safely be moved: a Recommended cell also meets each served receiver’s C/I requirement, and none is Recommended while the transmitter is over the EIRP limit).</li><li><b>Link budget drawer:</b> every Calculator input, result and one Rx meter bar per desired transmitter (strongest first) with a Showing link from selector (for an avoidance receiver it lists every interferer, strongest first), plus a path profile (ground, Earth bulge, direct ray, 60 % first Fresnel zone). Drag its top edge to resize it (double-click to reset), or use Expand to fill the workspace.</li><li><b>Full screen:</b> the Full screen button in the map toolbar gives the workspace the whole screen, with every card; press F or Esc to toggle it.</li><li><b>Map:</b> OneMap street map, or Plain terrain (terrain shading only, no road or transit labels). Each desired link shows its distance at its midpoint.</li><li><b>View preferences</b> (coverage style, basemap, Show all bands, hidden panels, drawer size) are remembered on this device; they are not part of a scenario file.</li><li><b>Animation:</b> packets on desired links travel faster at higher frequencies, and stop under reduced motion.</li><li><b>Elevation:</b> antenna elevation = ground elevation + height above ground, from ALOS AW3D30 v4 (about 30 m resolution, a surface model that partly includes buildings and trees). Switch off Use terrain elevation to compare with flat ground.</li><li><b>Shared settings:</b> operating frequency defaults to the shared setting under Link settings, with per-sensor overrides. The manual polarization, environment and Other losses are shared.</li><li><b>Calculator, sweeps and placements</b> show the active link: the selected receiver and its strongest desired transmitter (for an avoidance receiver, its strongest interferer), or the one chosen in the Link budget drawer. The Calculator judges a map link by its role in the workspace: desired links as Desired communication, interferers as Interference avoidance, with the same verdict as the drawer. Changing the Calculator objective edits that receiver in the workspace.</li><li><b>Buildings:</b> the Buildings switch (terrain diffraction only) stands building heights on the ground along every path and coverage ray. A sensor on a building is on its roof unless set to street level, where its own building is ignored. Heights come from OpenStreetMap through Overture Maps and the NUS HDB model, with class defaults (2 storeys for houses, 4 otherwise) where none is known; the map shades footprints by height, fainter for defaults.</li><li><b>Limits:</b> diffraction uses one Bullington equivalent edge per path and no clutter, foliage, building penetration, reflection, rain or multipath, and is not a substitute for a propagation study. If elevation tiles are missing the pair is flagged unknown rather than shown as a confident link. The map needs an internet connection. Map ©OneMap Singapore ODL v1.0; elevation ©JAXA, ALOS World 3D-30m (AW3D30); buildings © OpenStreetMap contributors, Overture Maps Foundation (ODbL).</li></ul></section><section className="panel"><h3>Scenario files</h3><p className="muted">Changes auto-save only on this device, including antenna positions and terrain settings. Scenarios from web 1.5.0 and earlier open with the terrain model; 1.4.0 and earlier open as two map sensors with terrain elevation off, so their results are unchanged. Switch Model to Free space to reproduce 1.5.0 numbers. A 1.6.0 receiver&apos;s intended transmitter becomes a one-item desired list. Export a JSON scenario to move it to another browser or keep a reviewed snapshot; importing replaces the current browser state.</p></section></div>;
+  return <div className="guide-grid"><section className="panel guide-hero"><p className="eyebrow">WEB {pkg.version} · VERSION 3 MODEL</p><h2>How the calculator works</h2><p><a className="glossary-link" href="#glossary">New to RF? Start with the glossary</a></p><p>The web app reproduces the Version 3 workbook's free-space link budget, distance sweep, selectable Tx/Rx gain sweep, and placement comparison. Web {pkg.version} includes a Link workspace: a terrain-aware map of Singapore where you place up to twelve sensors (transmitters and receivers), see where terrain and buildings shadow each transmitter's coverage, check every receiver for its desired links and for interference, and find where a transmitter can safely be moved. An Antennas tab adds sector antennas with pattern loss and points each sensor at a bearing or at another sensor. All calculations run locally in your browser.</p><a className="primary-button" href={WORKBOOK_URL}><FileDown size={18} /> Download the source workbook</a></section><GuideGlossary /><section className="panel"><h3>Core equations</h3><div className="formula"><span>Free-space path loss</span><code>32.44 + 20 log₁₀(f MHz) + 20 log₁₀(d km)</code></div><div className="formula"><span>Received power</span><code>Pᵣ = Pₜ + Gₜ + Gᵣ − FSPL − total losses</code></div><div className="formula"><span>Link margin</span><code>Pᵣ − receiver sensitivity</code></div><div className="formula"><span>Interference margin</span><code>interference threshold − Pᵣ</code></div></section><section className="panel"><h3>Objective-based interpretation</h3><ul className="guide-list"><li><b>Desired communication:</b> acceptable when received power is above sensitivity by at least the fade target; the receiver meter shows sensitivity and the required receive level (sensitivity + fade-margin target).</li><li><b>Interference avoidance:</b> possible interference when predicted power meets or exceeds the screening threshold; the receiver meter shows sensitivity, the interference threshold and the protected limit.</li><li>The objective selects the primary status and meter reference. The separate interference verdict reports Marginal interference above the protected limit and below the raw threshold.</li></ul></section><section className="panel"><h3>Calculator layout</h3><p className="muted">Model inputs hold every value you can set, including the receiver&apos;s protection margin, bandwidth and noise figure, Channel and polarization, and the optional EIRP limit (one limit for the whole scenario, also under Link settings; it caps each transmitter’s power range and Solve answers). For a map pair, the settings that belong to the Link workspace are shown read-only. The results rail beside the inputs stays in view and shows the objective status and the interference verdict (Marginal interference is above the protected limit and below the raw threshold), with link margin, headroom to the protected limit, SNR, boresight EIRP, free-space path loss and total losses. Copy link budget copies a plain-text budget. Below, the Analysis panel has five tabs and remembers the last one on this device: Budget (each step of the link budget against the required level or protected limit, and the named loss breakdown), Solve (range, Tx power or gain for a target receive level; linked range recalculates path losses along the current bearing, while manual range, power and gain hold other losses fixed), Clearance (the 60% first Fresnel rule, from a manual obstruction or the active map path profile), Sensitivity (how each input changes objective headroom) and Power &amp; noise (dBm, mW and W, thermal noise, and a threshold from I/N that you can apply). The operating frequency drives free-space path loss; channel centres are used for rejection.</p></section><section className="panel"><h3>Engineering limits</h3><p className="muted">Friis assumes free-space propagation and gains in the direction of the other antenna. The Calculator includes the active pair&apos;s antenna pattern loss in the derived Other loss, using both antenna elevations for the vertical pattern. The Calculator itself does not calculate side-lobe coupling, multipath, rain fade, duty cycle, measured receiver noise, or aggregate interference. The Link workspace applies sector patterns to each pair, the coverage map and the Interference and Placement layers, but not side lobes. Add those effects as justified losses or use a dedicated propagation study.</p></section><section className="panel"><h3>Link workspace: Singapore map</h3><ul className="guide-list"><li><b>Sensors:</b> place up to twelve on the map with + Sensor. Each one is a transmitter or a receiver; switch with the TX/RX toggle. Drag a sensor, nudge it with the arrow keys (Shift for 10 m), or type its latitude and longitude.</li><li><b>Objectives per receiver:</b> each receiver has a set of desired transmitters: Auto (the nearest) unless you tick one or more. Those links are judged for desired communication; every other transmitter it hears is judged for interference.</li><li><b>Antennas:</b> the Antennas tab holds a library of up to twenty-four models. Omni (the built-in default) uses each sensor&apos;s own Gain. A sector model sets its own gain, horizontal and vertical 3 dB beamwidths and front-to-back ratio. Its pattern loss applies to every pair in which a sensor on it is the transmitter or the receiver, to the coverage map (which assumes the receiver points at the transmitter), and to the Interference and Placement layers. Each sensor has an azimuth, a downtilt and an optional Aim at that keeps it pointing at another sensor. Aim at turns the azimuth only; Tilt toward target (map card or Pointing table) sets the downtilt once from both antenna heights. On the map, a directional sensor shows a beam wedge; drag its handle or press [ and ] to rotate it. A Custom model is defined by point tables instead of beamwidths: a horizontal cut (bearing from boresight, clockwise, so left and right can differ) and a vertical cut (elevation, positive up), each a list of angle and loss pairs in dB. Edit the numbers in the table, paste values, or drag a handle on the polar plot (loss only; arrow keys nudge a focused handle, Shift for finer steps). Symmetric mirrors horizontal edits about boresight. New model offers a blank sector or an editable copy of a preset: generic, illustrative shapes (sector, panel, Yagi, patch, grid dish, collinear omni), so replace them with manufacturer data. Import file reads a model JSON file or an MSI/Planet pattern file (.msi, .pln, .ant, .txt); Export model and Export library save JSON. The 3 dB beamwidths of a Custom model are measured from its tables. Patterns are two separate cuts combined as the sum of their losses, capped at the front-to-back value, so they are not a full 3-D pattern.</li><li><b>Propagation model:</b> Terrain diffraction (default for new scenarios) adds an ITU-R P.526 Bullington knife-edge loss over the ground profile between each pair, with a 4/3 effective Earth radius; the result is frequency dependent and is added to Other loss. Free space ignores terrain and reproduces web 1.5.0 results.</li><li><b>Objectives:</b> the workspace default (Desired or Avoidance) applies to every receiver unless it has its own override. An avoidance receiver has no desired links; its Rx meter shows the displayed pair against the interference threshold.</li><li><b>Coverage map:</b> select a transmitter (or a receiver, to see its strongest desired transmitter) to draw a radial coverage map where a receiver with the linked receiver&apos;s settings would get an acceptable or weak link, or reach its interference threshold. Terrain shadows it; grey hatching marks unknown ground. In Free space, dashed rings show the reference ranges. With Terrain diffraction, choose Gradient (continuous received power) or Bands (acceptable, weak, interference) in the legend. Show all bands displays both objectives. The Coverage layer tabs switch between Range, Interference (total interference power at the reference receiver; a level exactly at the protected limit counts as safe) and Placement (where the selected transmitter can safely be moved: a Recommended cell also meets each served receiver’s C/I requirement, and none is Recommended while the transmitter is over the EIRP limit).</li><li><b>Link budget drawer:</b> every Calculator input, result and one Rx meter bar per desired transmitter (strongest first) with a Showing link from selector (for an avoidance receiver it lists every interferer, strongest first), plus a path profile (ground, Earth bulge, direct ray, 60 % first Fresnel zone). Drag its top edge to resize it (double-click to reset), or use Expand to fill the workspace.</li><li><b>Full screen:</b> the Full screen button in the map toolbar gives the workspace the whole screen, with every card; press F or Esc to toggle it.</li><li><b>Map view:</b> the map fits all sensors when the workspace first opens and after an Import or Reset, and keeps your view when you switch tabs; Fit all sensors in the toolbar does the same at any time.</li><li><b>Map:</b> OneMap street map, or Plain terrain (terrain shading only, no road or transit labels). Each desired link shows its distance at its midpoint.</li><li><b>View preferences</b> (coverage style, basemap, Show all bands, hidden panels, drawer size) are remembered on this device; they are not part of a scenario file.</li><li><b>Animation:</b> packets on desired links travel faster at higher frequencies, and stop under reduced motion.</li><li><b>Elevation:</b> antenna elevation = ground elevation + height above ground, from ALOS AW3D30 v4 (about 30 m resolution, a surface model that partly includes buildings and trees). Switch off Use terrain elevation to compare with flat ground.</li><li><b>Shared settings:</b> operating frequency defaults to the shared setting under Link settings, with per-sensor overrides. The manual polarization, environment and Other losses are shared.</li><li><b>Calculator, sweeps and placements</b> show the active link: the selected receiver and its strongest desired transmitter (for an avoidance receiver, its strongest interferer), or the one chosen in the Link budget drawer. The Calculator judges a map link by its role in the workspace: desired links as Desired communication, interferers as Interference avoidance, with the same verdict as the drawer. Changing the Calculator objective edits that receiver in the workspace.</li><li><b>Buildings:</b> the Buildings switch (terrain diffraction only) stands building heights on the ground along every path and coverage ray. A sensor on a building is on its roof unless set to street level, where its own building is ignored. Heights come from OpenStreetMap through Overture Maps and the NUS HDB model, with class defaults (2 storeys for houses, 4 otherwise) where none is known; the map shades footprints by height, fainter for defaults.</li><li><b>Limits:</b> diffraction uses one Bullington equivalent edge per path and no clutter, foliage, building penetration, reflection, rain or multipath, and is not a substitute for a propagation study. If elevation tiles are missing the pair is flagged unknown rather than shown as a confident link. The map needs an internet connection. Map ©OneMap Singapore ODL v1.0; elevation ©JAXA, ALOS World 3D-30m (AW3D30); buildings © OpenStreetMap contributors, Overture Maps Foundation (ODbL).</li></ul></section><section className="panel"><h3>Scenario files</h3><p className="muted">Changes auto-save only on this device, including antenna positions and terrain settings. Scenarios from web 1.5.0 and earlier open with the terrain model; 1.4.0 and earlier open as two map sensors with terrain elevation off, so their results are unchanged. Switch Model to Free space to reproduce 1.5.0 numbers. A 1.6.0 receiver&apos;s intended transmitter becomes a one-item desired list. Export a JSON scenario to move it to another browser or keep a reviewed snapshot; importing replaces the current browser state.</p></section></div>;
 }
 
 export default App;

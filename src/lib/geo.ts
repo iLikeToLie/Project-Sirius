@@ -17,6 +17,11 @@ export function toLocalM(p: LatLon, ref: LatLon = SG_REFERENCE): { xM: number; y
   };
 }
 
+export function horizontalDistanceM(from: LatLon, to: LatLon): number {
+  const a = toLocalM(from), b = toLocalM(to);
+  return Math.hypot(b.xM - a.xM, b.yM - a.yM);
+}
+
 export function toLatLon(p: { xM: number; yM: number }, ref: LatLon = SG_REFERENCE): LatLon {
   return {
     lat: ref.lat + p.yM / EARTH_RADIUS_M / RAD,

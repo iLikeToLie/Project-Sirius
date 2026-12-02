@@ -8,10 +8,23 @@ Last updated 2 December 2026. Everything needed to continue this work on another
 |---|---|
 | Repository | `github.com/iLikeToLie/Project-Sirius` (renamed from `friis-rf-calculator`; GitHub forwards the old repo URL). |
 | Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). Web **1.15.1** (UAT bug fixes) was pushed directly to `main` (`ae7eefe`) and is live. |
-| Branch to work from | **`claude/epic-franklin-vhndjg`**, in step with `main`. Web **1.16.0** is released by fast-forwarding `main` (the user authorised direct pushes to main for the UAT releases, 2 Dec). |
+| Branch to work from | **`claude/web-1.17.0`** for web **1.17.0** (pull request to `main`). `main` is at web 1.16.0 (live). |
 | Tests | 475 unit tests across 38 files on `main` (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
 
 ### Recent work (2 December 2026)
+
+**Web 1.17.0: workflow, beginners and mobile (pull request).** This release is on the new branch `claude/web-1.17.0`. It followed the same process: Opus planned it and Codex gpt-6.2-sol (medium) implemented five gated tasks.
+
+One review decision: T5 hid the Terrain Range overlay until a matching result arrived, which would blank it during every drag. Opus restored the reprojection, because it is deliberate and transient. Codex's worker recovery and Retry stay.
+
+Browser check on a local build:
+- all 8 markers of the event scenario are in view after an import;
+- Tilt toward target gives 3.4° for a 60 m sector aimed at a lower receiver;
+- the phone sticky bar is 105 px, with no horizontal overflow;
+- the Placements columns are sticky;
+- the sweep lines are distinct.
+
+614 unit tests pass.
 
 **Web 1.16.0: consistent answers.** Opus planned it (`PATCH_1.16.0` in the session scratchpad; it is summarised here) and Codex gpt-6.2-sol (medium) implemented four tasks, each gated by tests and `tsc -b`. Opus reviewed each diff. The main changes:
 - **Calculator objective:** a linked Calculator now uses the drawer's rule for objective and verdict (`linkedObjective` and `linkedStatus` in `activeLink.ts`). The toggle writes through to the receiver: Avoidance sets its objective; Desired on an interferer adds that Tx to its desired set.
@@ -62,6 +75,7 @@ PR #19 review fixes make linked separation recalculate the full budget along the
 
 | Version | PR | What it added |
 |---|---|---|
+| 1.17.0 | (PR) | Map fit on load and import, Tilt toward target and map-card downtilt, Guide glossary, sticky phone navigation, phone Placements table, sweep reference lines, coverage worker recovery and Solve loading status. |
 | 1.16.0 | (direct to main) | Consistent answers: Calculator objective and verdict follow the workspace role (toggle edits the receiver), plain-language result summary, scenario-wide EIRP limit capping power range, Solve and Placement, Placement served-link C/I, shared-loss chip, practical mitigations, fuller copied budget. |
 | 1.15.1 | (direct to main) | UAT bug fixes: untouched number fields keep stored values (coordinates, frequency, azimuth, distance) and coordinates show full precision; avoidance receivers show their strongest interferer; Reset, Import and sensor delete confirm; "No feasible power" and a pattern-loss warning on the power range. |
 | 1.15.0 | #20 | Calculator redesign: Model inputs, sticky results rail with both verdicts, tabbed Analysis panel. |

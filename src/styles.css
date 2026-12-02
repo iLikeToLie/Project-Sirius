@@ -25,7 +25,7 @@
 }
 
 * { box-sizing: border-box; }
-html { color-scheme: dark; background: var(--canvas); }
+html { color-scheme: dark; background: var(--canvas); --section-bar-height: 68px; scroll-padding-top: calc(var(--section-bar-height) + 8px); }
 body { margin: 0; min-width: 320px; min-height: 100vh; overflow-x: hidden; background: var(--canvas); }
 body::before {
   content: '';
@@ -41,7 +41,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* App shell: sticky top bar (brand, section nav, version chip, repo link), page header and action buttons. */
 .app-shell { width: min(1504px, calc(100% - 36px)); min-height: 100vh; margin: 0 auto; padding: 0 0 44px; display: grid; grid-template-columns: minmax(0, 1fr); }
-.sidebar { position: sticky; top: 0; z-index: 5; height: 68px; display: flex; align-items: center; gap: 18px; background: rgba(9, 11, 18, .94); border-bottom: 1px solid var(--hairline); backdrop-filter: blur(16px); }
+.sidebar { position: sticky; top: 0; z-index: 5; height: var(--section-bar-height); display: flex; align-items: center; gap: 18px; background: rgba(9, 11, 18, .94); border-bottom: 1px solid var(--hairline); backdrop-filter: blur(16px); }
 .brand { display: flex; align-items: center; flex: 0 0 auto; min-width: 210px; gap: 11px; }
 .brand-mark { width: 36px; height: 36px; flex: 0 0 auto; border-radius: 7px; display: grid; place-items: center; color: var(--canvas); background: var(--yellow); border: 1px solid var(--yellow); }
 .brand strong, .brand span { display: block; line-height: 1.15; }
@@ -76,10 +76,10 @@ main { min-width: 0; }
   nav button { padding: 0 10px; }
 }
 @media (max-width: 900px) {
+  html { --section-bar-height: 105px; }
   .app-shell { width: min(100% - 28px, 1504px); padding-bottom: 32px; }
-  .sidebar { position: static; height: auto; padding: 10px 0 8px; flex-wrap: wrap; gap: 8px 12px; }
-  nav { order: 6; flex: 0 0 100%; justify-content: flex-start; gap: 4px; padding: 2px 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-  nav::-webkit-scrollbar { display: none; }
+  .sidebar { padding: 10px 0 8px; flex-wrap: wrap; gap: 8px 12px; }
+  .section-nav { order: 6; flex: 0 0 100%; gap: 4px; padding: 2px 0; }
   nav button { min-height: 38px; padding: 0 13px; }
   nav button svg { display: block; }
   .topbar { min-height: 0; padding: 18px 0 16px; flex-wrap: wrap; gap: 12px 20px; }
@@ -96,6 +96,25 @@ main { min-width: 0; }
 @media (max-width: 430px) {
   .version-chip { display: none; }
   .repo-link { margin-left: auto; }
+}
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  .section-nav { position: relative; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .section-nav::-webkit-scrollbar { display: none; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  html { --section-bar-height: 49px; }
+  .sidebar { padding: 6px 0; flex-wrap: nowrap; gap: 10px; }
+  .sidebar .version-chip, .brand span, .topbar .eyebrow, .toolbar .ghost span { display: none; }
+  .brand { min-width: 0; gap: 6px; }
+  .brand-mark { width: 30px; height: 30px; }
+  .section-nav { order: 0; flex: 1 1 auto; gap: 4px; padding: 0; }
+  .section-nav button { min-height: 36px; padding: 0 9px; }
+  .section-nav button .nav-label-full { display: none; }
+  .section-nav button .nav-label-short { display: inline; }
+  .topbar { min-height: 0; padding: 8px 0; flex-flow: row wrap; align-items: center; gap: 6px 12px; }
+  .app-shell .topbar h1 { font-size: 20px; }
+  .toolbar { display: flex; width: auto; gap: 6px; }
+  .toolbar .ghost, .toolbar .primary-button { min-height: 34px; padding: 0 9px; }
 }
 
 .eyebrow { color: var(--mute); font-size: 12px; font-weight: 600; letter-spacing: .09em; margin: 0 0 6px; }
@@ -245,9 +264,24 @@ tbody tr:hover { background: var(--surface-elevated); }
 .placement-panel { padding: 22px; }
 .placement-panel .panel-heading { align-items: center; }
 .placement-panel .muted { margin-bottom: 0; font-size: 13px; }
-.placement-table { min-width: 1500px; }
+.placement-panel > .toggle { margin-top: 12px; }
+.placement-scroll {
+  --placement-rank-width: 48px;
+  --placement-scenario-width: 136px;
+  scroll-padding-inline-start: calc(var(--placement-rank-width) + var(--placement-scenario-width));
+}
+.placement-table { min-width: 1720px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.placement-table caption { text-align: left; padding: 8px 12px; color: var(--mute); }
+.placement-table th { white-space: normal; }
+.placement-table .placement-rank, .placement-table .placement-scenario { position: sticky; z-index: 1; padding-inline: 8px; }
+.placement-table .placement-rank { left: 0; width: var(--placement-rank-width); }
+.placement-table .placement-scenario { left: var(--placement-rank-width); width: var(--placement-scenario-width); border-right: 1px solid var(--hairline); }
+.placement-table td.placement-rank, .placement-table td.placement-scenario { background: var(--surface-card); }
+.placement-table tr:hover td.placement-rank, .placement-table tr:hover td.placement-scenario { background: var(--surface-elevated); }
+.placement-interference-margin { width: 145px; }
+.placement-table .status { white-space: normal; }
 .placement-table input { width: 78px; height: 32px; padding: 0 7px; font-size: 12px; }
-.placement-table td:nth-child(2) input { width: 150px; }
+.placement-table .placement-scenario input { width: 100%; }
 .rank { width: 27px; height: 27px; display: grid; place-items: center; border-radius: 7px; background: var(--surface-elevated); border: 1px solid var(--hairline); color: var(--body); font-weight: 600; }
 .emphasis { color: var(--ink); font-weight: 600; }
 
@@ -258,6 +292,13 @@ tbody tr:hover { background: var(--surface-elevated); }
 .guide-hero { grid-column: span 2; background: var(--surface-elevated); }
 .guide-hero > p:not(.eyebrow) { color: var(--body); max-width: 780px; line-height: 1.65; }
 .guide-hero .primary-button { margin-top: 10px; }
+.glossary-link { color: var(--yellow); }
+.guide-glossary { grid-column: 1 / -1; }
+.guide-glossary dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px 24px; margin: 0; }
+.guide-glossary dl > div { min-width: 0; border-top: 1px solid var(--hairline); padding-top: 12px; }
+.guide-glossary dt { color: var(--ink); font-weight: 700; }
+.guide-glossary dd { margin: 6px 0 0; color: var(--body); font-size: 13px; line-height: 1.55; }
+.guide-glossary dd + dd { color: var(--mute); }
 .formula { display: grid; gap: 7px; margin: 15px 0; }
 .formula span { color: var(--mute); font-size: 12px; }
 .formula code { display: block; color: var(--green); background: var(--canvas); border: 1px solid var(--hairline); padding: 12px; border-radius: 7px; overflow-x: auto; }
@@ -298,6 +339,7 @@ tbody tr:hover { background: var(--surface-elevated); }
   .metric-grid, .results-column, .guide-grid { grid-template-columns: 1fr; }
   .result-hero, .callout, .guide-hero { grid-column: auto; }
   .inputs-panel, .placement-panel { padding: 17px; }
+  .placement-scroll { --placement-scenario-width: 112px; }
   .panel-heading { flex-direction: column; }
   .schematic-status { align-items: flex-start; }
   .power-value { font-size: 38px; }
@@ -668,8 +710,8 @@ button.shared-loss-chip:hover { color: var(--ink); }
 .drawer-summary b { color: var(--link-accent, var(--ink)); }
 .drawer-body { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; padding: 0 12px 12px; overflow: auto; }
 .drawer-tabs { flex: none; margin: 0 12px 8px; }
-.drawer-matrix-panel { overflow: auto; min-height: 0; padding: 0 12px 12px; }
-.interference-matrix table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.drawer-matrix-panel { overflow: auto; min-height: 0; max-width: 100%; padding: 0 12px 12px; }
+.interference-matrix table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .interference-matrix caption { text-align: left; color: var(--mute); padding-bottom: 8px; }
 .interference-matrix th, .interference-matrix td { border: 1px solid var(--hairline); padding: 8px; text-align: left; min-width: 145px; }
 .interference-matrix th { font-weight: 600; }

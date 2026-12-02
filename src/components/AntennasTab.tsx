@@ -7,8 +7,10 @@ import {
 import { derivedBeamwidthDeg, sectorToPoints } from '../lib/antenna';
 import { exportModelsJson, importAntennaFile } from '../lib/antennaFiles';
 import { addPreset, ANTENNA_PRESETS, PRESET_FAMILIES } from '../lib/antennaPresets';
+import type { GroundAt } from '../lib/elevation';
 import type { AntennaModel, MapScenario, Sensor } from '../types';
 import { CommitField } from './ui';
+import { downtiltError, TiltTowardTarget } from './TiltTowardTarget';
 import { AntennaPolar, isSymmetric, MAX_LOSS_DB, MAX_POINTS, withAngle, withLoss, withoutPoint, withPoint, interpLoss, type Cut } from './AntennaPolar';
 
 type SetMap = (update: (current: MapScenario) => MapScenario) => void;
@@ -198,7 +200,7 @@ export function PatternEditor({ model, cut, setCut, symmetric, setSymmetric, onP
   );
 }
 
-function SensorRow({ sensor, map, commit }: { sensor: Sensor; map: MapScenario; commit: (id: string, patch: (a: Sensor['antenna']) => Sensor['antenna']) => void }) {
+function SensorRow({ sensor, map, groundAt, commit }: { sensor: Sensor; map: MapScenario; groundAt: GroundAt; commit: (id: string, patch: (a: Sensor['antenna']) => Sensor['antenna']) => void }) {
   const a = sensor.antenna;
   const sector = resolveAntenna(map, sensor).kind !== 'omni';
   const model = findModel(map, a.modelId);
@@ -212,8 +214,13 @@ function SensorRow({ sensor, map, commit }: { sensor: Sensor; map: MapScenario; 
       </select></td>
       <td><CommitField label="Azimuth" ariaLabel={`Azimuth for ${sensor.name}`} unit="°" value={a.azimuthDeg} disabled={!sector}
         onCommit={(v) => { commit(sensor.id, (x) => ({ ...x, azimuthDeg: normAzimuth(v), aimAtId: null })); return undefined; }} /></td>
-      <td><CommitField label="Downtilt" ariaLabel={`Downtilt for ${sensor.name}`} unit="°" value={a.downtiltDeg}
-        onCommit={(v) => { if (v < -20 || v > 45) return 'Downtilt must be between −20 and 45.'; commit(sensor.id, (x) => ({ ...x, downtiltDeg: v })); return undefined; }} /></td>
+      <td><CommitField label="Downtilt" ariaLabel={`Downtilt for ${sensor.name}`} unit="°" value={a.downtiltDeg} disabled={!sector}
+        onCommit={(v) => {
+          const error = downtiltError(v);
+          if (error) return error;
+          commit(sensor.id, (x) => ({ ...x, downtiltDeg: v }));
+          return undefined;
+        }} /></td>
       <td>
         <select aria-label={`Aim ${sensor.name} at`} value={target ? target.id : ''} disabled={!sector}
           onChange={(e) => commit(sensor.id, (x) => ({ ...x, aimAtId: e.target.value || null }))}>
@@ -221,6 +228,8 @@ function SensorRow({ sensor, map, commit }: { sensor: Sensor; map: MapScenario; 
           {map.sensors.filter((s) => s.id !== sensor.id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         {target && <small className="tracking-note">Tracking {target.name}</small>}
+        {sector && target && <TiltTowardTarget sensor={sensor} target={target} groundAt={groundAt} useTerrain={map.useTerrainElevation}
+          onTilt={v => commit(sensor.id, (x) => ({ ...x, downtiltDeg: v }))} />}
       </td>
     </tr>
   );
@@ -258,7 +267,7 @@ export function AntennaPresetMenu({ previewId, setPreviewId, onAddBlank, onAddPr
   );
 }
 
-export function AntennasTab({ map, setMap, onOpenWorkspace }: { map: MapScenario; setMap: SetMap; onOpenWorkspace?: () => void }) {
+export function AntennasTab({ map, groundAt, setMap, onOpenWorkspace }: { map: MapScenario; groundAt: GroundAt; setMap: SetMap; onOpenWorkspace?: () => void }) {
   const [pickedId, setPickedId] = useState(OMNI_MODEL_ID);
   const [confirming, setConfirming] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -417,7 +426,7 @@ export function AntennasTab({ map, setMap, onOpenWorkspace }: { map: MapScenario
           ? <p className="muted">Place sensors in the Link workspace first.{onOpenWorkspace && <> <button type="button" className="link-button" onClick={onOpenWorkspace}>Open the Link workspace</button></>}</p>
           : <div className="table-scroll"><table className="antenna-table">
             <thead><tr><th>Sensor</th><th>Role</th><th>Model</th><th>Azimuth (°)</th><th>Downtilt (°)</th><th>Aim at</th></tr></thead>
-            <tbody>{map.sensors.map((s) => <SensorRow key={s.id} sensor={s} map={map} commit={commitSensor} />)}</tbody>
+            <tbody>{map.sensors.map((s) => <SensorRow key={s.id} sensor={s} map={map} groundAt={groundAt} commit={commitSensor} />)}</tbody>
           </table></div>}
       </section>
     </div>
