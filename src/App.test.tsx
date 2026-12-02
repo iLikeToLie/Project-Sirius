@@ -1,5 +1,6 @@
 import { Children, isValidElement, type ComponentProps, type MemoExoticComponent, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import maplibregl from 'maplibre-gl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App, { CalculatorView } from './App';
 import { freshDefaultState } from './data/defaults';
@@ -18,6 +19,7 @@ import { assessAll } from './lib/interference';
 import { SelectedSensorCard } from './components/map/SelectedSensorCard';
 import { LinkBudgetDrawer } from './components/map/LinkBudgetDrawer';
 import { MapWorkspace } from './components/map/MapWorkspace';
+import { SensorMap, type MapView } from './components/map/SensorMap';
 import { useBuildingTiles } from './components/map/useBuildingTiles';
 import { useElevationTiles } from './components/map/useElevationTiles';
 import { SensorChannel } from './components/map/SensorChannel';
@@ -63,7 +65,7 @@ function findElement<P>(tree: ReactNode, matches: (element: ReactElement<P>) => 
 }
 
 // Exercise React handlers in Vitest's Node environment.
-function renderWithState(render: () => ReactNode, runEffects = true) {
+function renderWithState(render: () => ReactNode, runEffects = true, beforeEffects?: (tree: ReactNode) => void) {
   const slots: unknown[] = [];
   let index = 0;
   let changed = false;
@@ -103,6 +105,7 @@ function renderWithState(render: () => ReactNode, runEffects = true) {
       } finally {
         fieldHooks.current = null;
       }
+      beforeEffects?.(tree);
       if (runEffects) effects.forEach(effect => effect());
     } while (changed);
     return tree;
@@ -176,22 +179,30 @@ describe('scenario safeguards', () => {
     expect(confirm).toHaveBeenCalledWith('Reset everything to defaults? This clears Calculator inputs, placement rows, all map sensors and antenna models. Export first to keep a copy.');
     expect(workspace().state).toBe(current);
     expect(workspace().pin).toEqual(pin);
+    expect(workspace().replacement).toBe(0);
     confirm.mockReturnValue(true);
     click(render(), 'Reset to defaults');
+    expect(workspace().replacement).toBe(1);
     expect(workspace().state).toEqual(freshDefaultState());
     expect(workspace().pin).toBeNull();
   });
 
   it('confirms a valid import by filename, preserves state and pin on cancel, and clears the pin on replacement with matching IDs', async () => {
-    const { workspace, importFile, confirm, alert, pin } = setup();
+    const { render, workspace, importFile, confirm, alert, pin } = setup();
     const current = workspace().state;
     const replacement = { ...current, inputs: { ...current.inputs, scenarioName: 'Replacement scenario' } };
     await importFile(JSON.stringify(replacement));
     expect(confirm).toHaveBeenCalledWith('Replace the current scenario with replacement.json? Export first to keep a copy.');
     expect(workspace().state).toBe(current);
     expect(workspace().pin).toEqual(pin);
+    expect(workspace().replacement).toBe(0);
+    const session = workspace().mapSession;
+    click(render(), 'Calculator');
     confirm.mockReturnValue(true);
     await importFile(JSON.stringify(replacement));
+    click(render(), 'Link workspace');
+    expect(workspace().replacement).toBe(1);
+    expect(workspace().mapSession).toBe(session);
     expect(workspace().state.inputs.scenarioName).toBe('Replacement scenario');
     expect(workspace().state.map.selectedId).toBe(pin.rxId);
     expect(workspace().state.map.sensors.map(s => s.id)).toEqual(current.map.sensors.map(s => s.id));
@@ -207,6 +218,7 @@ describe('scenario safeguards', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(workspace().state).toBe(current);
     expect(workspace().pin).toEqual(pin);
+    expect(workspace().replacement).toBe(0);
   });
 
   it('confirms sensor deletion and clears its link and Aim at references only on acceptance', () => {
@@ -224,7 +236,7 @@ describe('scenario safeguards', () => {
     vi.stubGlobal('window', { confirm });
     let list: ReactNode;
     function Probe() {
-      const workspace = MapWorkspace({ state, setState, pin: null, setPin: noop, elevation: useElevationTiles(), buildings: useBuildingTiles() });
+      const workspace = MapWorkspace({ state, setState, pin: null, setPin: noop, elevation: useElevationTiles(), buildings: useBuildingTiles(), replacement: 0, mapSession: { current: {} } });
       const props = findElement<ComponentProps<typeof SensorListCard>>(workspace, element => element.type === SensorListCard)!.props;
       list = SensorListCard(props);
       return null;
@@ -237,6 +249,220 @@ describe('scenario safeguards', () => {
     click(list, `Delete ${tx.name}`);
     expect(current.map.selectedId).toBeNull();
     expect(current.map.sensors).toEqual([{ ...rx, desiredTxIds: 'auto', antenna: { ...rx.antenna, aimAtId: null } }]);
+  });
+});
+
+describe('SensorMap camera', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  const setup = () => {
+    const events = new Map<string, () => void>();
+    const sources = new Map<string, { setData: () => void }>();
+    let center = [103.82, 1.35];
+    let zoom = 14;
+    let minZoom = 10.5;
+    const cameraForBounds = vi.fn(() => ({ zoom: 16 }));
+    const fitBounds = vi.fn((bounds: maplibregl.LngLatBounds, options: { duration: number }) => {
+      if (options.duration === 0) {
+        center = bounds.getCenter().toArray();
+        zoom = Math.max(minZoom, cameraForBounds().zoom);
+      }
+    });
+    const easeTo = vi.fn();
+    const map = {
+      fitBounds, easeTo, cameraForBounds,
+      setMinZoom: (value: number) => { minZoom = value; },
+      on: (event: string, listener: () => void) => { events.set(event, listener); },
+      off: noop, addLayer: noop, getLayer: noop, setLayoutProperty: noop, setPaintProperty: noop, remove: noop,
+      addSource: (id: string) => { sources.set(id, { setData: noop }); },
+      getSource: (id: string) => sources.get(id),
+      touchZoomRotate: { disableRotation: noop }, keyboard: { disableRotation: noop },
+      getCenter: () => ({ lng: center[0], lat: center[1] }),
+      getZoom: () => zoom, getBearing: () => 0, getPitch: () => 0,
+      getBounds: () => new maplibregl.LngLatBounds([center[0] - 0.02, center[1] - 0.02], [center[0] + 0.02, center[1] + 0.02]),
+      project: ([lon, lat]: number[]) => ({ x: 400 + (lon - center[0]) * 20000, y: 300 - (lat - center[1]) * 15000 }),
+    };
+    const createMap = vi.spyOn(maplibregl, 'Map').mockImplementation(function (options) {
+      center = options.center as number[];
+      minZoom = options.minZoom!;
+      zoom = Math.max(minZoom, options.zoom!);
+      events.clear();
+      sources.clear();
+      return map as never;
+    });
+    vi.spyOn(maplibregl, 'Marker').mockImplementation(function () {
+      let position: number[];
+      const marker = { setLngLat: (at: number[]) => { position = at; return marker; }, getLngLat: () => position, addTo: () => marker, on: noop, remove: noop };
+      return marker as never;
+    });
+    const container = { clientWidth: 800, clientHeight: 600 };
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), clearTimeout });
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
+    vi.stubGlobal('document', { createElement: () => ({ setAttribute: noop, addEventListener: noop, querySelector: (selector: string) => selector === '.sensor-marker-label' ? { offsetWidth: 20 } : null, dataset: {} }) });
+    const state = freshDefaultState();
+    const mapSession = { current: {} };
+    const props: ComponentProps<typeof SensorMap> = {
+      sensors: state.map.sensors, antennaModels: [], selectedId: null, tones: {}, links: [], zones: null, rings: [],
+      basemap: 'onemap', onBasemapFallback: noop, frequencyGhz: 5.8, handleRef: { current: null },
+      onSelect: noop, onDrag: noop, onDragEnd: noop, onNudge: noop, onRotate: noop, onView: vi.fn(),
+      replacement: 0, mapSession,
+    };
+    const mount = () => renderWithState(() => SensorMap(props), true, tree => {
+      const canvas = findElement<ComponentProps<'div'>>(tree, element => element.props.className === 'map-canvas')!;
+      (canvas.props.ref as { current: unknown }).current = container;
+    });
+    const emit = (type: string) => events.get(type)?.();
+    return { createMap, map, fitBounds, easeTo, state, props, mount, emit };
+  };
+
+  it('fits once at load and once per replacement, including a replacement while closed', () => {
+    const { createMap, map, fitBounds, props, mount, emit } = setup();
+    let render = mount();
+    render();
+    expect(fitBounds).not.toHaveBeenCalled();
+    emit('load');
+    render();
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+    expect(props.handleRef.current?.getView().center).toEqual({ lat: map.getCenter().lat, lon: map.getCenter().lng });
+
+    props.sensors = props.sensors.map(sensor => ({ ...sensor, lon: 103.95 }));
+    emit('resize');
+    render();
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+
+    props.replacement = 1;
+    render();
+    expect(fitBounds).toHaveBeenCalledTimes(2);
+    expect(fitBounds.mock.lastCall?.[0].getCenter().lng).toBeCloseTo(103.95);
+
+    emit('moveend');
+    const lastCenter = map.getCenter();
+    render = mount();
+    render();
+    expect(createMap.mock.lastCall?.[0].center).toEqual([lastCenter.lng, lastCenter.lat]);
+    emit('load');
+    render();
+    expect(fitBounds).toHaveBeenCalledTimes(2);
+
+    props.replacement = 2;
+    render = mount();
+    render();
+    emit('load');
+    render();
+    expect(fitBounds).toHaveBeenCalledTimes(3);
+  });
+
+  it('waits for a first sensor, fits a single sensor, and skips empty replacements', () => {
+    const { fitBounds, state, props, mount, emit } = setup();
+    const render = mount();
+    props.sensors = [];
+    render();
+    emit('load');
+    render();
+    expect(fitBounds).not.toHaveBeenCalled();
+
+    props.sensors = state.map.sensors.slice(0, 1);
+    render();
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+    const bounds = fitBounds.mock.lastCall![0];
+    expect(bounds.getSouthWest()).toEqual(bounds.getNorthEast());
+
+    props.sensors = [];
+    props.replacement = 1;
+    render();
+    props.sensors = state.map.sensors;
+    render();
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a wide fit below the usual zoom floor and restores that view on reopen', () => {
+    const { map, props, mount, emit } = setup();
+    props.sensors = props.sensors.map((sensor, index) => ({ ...sensor, lon: index ? 104.4 : 103.6 }));
+    map.cameraForBounds.mockReturnValue({ zoom: 8.5 });
+    const render = mount();
+    render();
+    emit('load');
+    render();
+    expect(map.getZoom()).toBe(8.5);
+
+    emit('moveend');
+    mount()();
+    expect(map.getZoom()).toBe(8.5);
+  });
+
+  it('eases to an off-screen position at the current zoom and leaves visible positions alone', () => {
+    const { map, easeTo, props, mount, emit } = setup();
+    const render = mount();
+    render();
+    emit('load');
+    render();
+    const handle = props.handleRef.current!;
+    handle.panTo({ lat: map.getCenter().lat, lon: map.getCenter().lng });
+    expect(easeTo).not.toHaveBeenCalled();
+    const offScreen = { lat: 1.45, lon: 104.1 };
+    handle.panTo(offScreen);
+    expect(easeTo).toHaveBeenCalledWith(expect.objectContaining({ center: [offScreen.lon, offScreen.lat] }));
+    expect(easeTo.mock.lastCall?.[0]).not.toHaveProperty('zoom');
+  });
+});
+
+describe('map workspace camera controls', () => {
+  const setup = () => {
+    let state = freshDefaultState();
+    const [sensor] = state.map.sensors;
+    state.map.selectedId = sensor.id;
+    const setState: ComponentProps<typeof MapWorkspace>['setState'] = update => {
+      state = typeof update === 'function' ? update(state) : update;
+    };
+    let tree: ReactNode;
+    const mapSession = { current: {} };
+    function Probe() {
+      tree = MapWorkspace({ state, setState, pin: null, setPin: noop, elevation: useElevationTiles(), buildings: useBuildingTiles(), replacement: 0, mapSession });
+      return null;
+    }
+    const render = renderWithState(() => {
+      renderToStaticMarkup(<Probe />);
+      return tree;
+    }, false);
+    const props = <P,>(component: (props: P) => ReactNode) =>
+      findElement<P>(render(), element => element.type === component)!.props;
+    const panTo = vi.fn();
+    const getView = vi.fn<() => MapView>();
+    props(SensorMap).handleRef.current = { fitSensors: noop, zoomBy: noop, panTo, getView };
+    return { props, sensor, panTo, getView, state: () => state };
+  };
+
+  it('routes only successful position changes from the sensor card to the camera', () => {
+    const { props, sensor, panTo, state } = setup();
+    const renderCard = () => {
+      const cardProps = props(SelectedSensorCard);
+      return renderWithState(() => SelectedSensorCard(cardProps), false)();
+    };
+    const latitude = () => commitField(renderCard(), 'Latitude');
+    const longitude = () => commitField(renderCard(), 'Longitude');
+    expect(latitude().onCommit(90)).toBe('Keep within the Singapore map area.');
+    expect(latitude().onCommit(sensor.lat)).toBeUndefined();
+    props(SensorMap).onDragEnd(sensor.id, { lat: sensor.lat, lon: 103.9 });
+    expect(panTo).not.toHaveBeenCalled();
+    expect(latitude().onCommit(1.4)).toBeUndefined();
+    expect(panTo).toHaveBeenLastCalledWith({ lat: 1.4, lon: 103.9 });
+    expect(longitude().onCommit(104.01)).toBeUndefined();
+    expect(panTo).toHaveBeenLastCalledWith({ lat: 1.4, lon: 104.01 });
+    expect(state().map.sensors[0]).toMatchObject({ lat: 1.4, lon: 104.01 });
+  });
+
+  it('adds at the live fitted centre before the view report arrives', () => {
+    const { props, getView, state } = setup();
+    const centre = { lat: 1.4, lon: 104.01 };
+    const mapView = (center: MapView['center']): MapView => ({
+      center, width: 800, height: 600, zoom: 15,
+      southWest: { lat: center.lat - 0.01, lon: center.lon - 0.01 },
+      northEast: { lat: center.lat + 0.01, lon: center.lon + 0.01 },
+    });
+    props(SensorMap).onView(mapView({ lat: 1.35, lon: 103.82 }));
+    getView.mockReturnValue(mapView(centre));
+    props(SensorListCard).onAdd();
+    expect(state().map.sensors.at(-1)).toMatchObject(centre);
   });
 });
 
@@ -296,26 +522,30 @@ describe('numeric input commits', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
-  it('shows precise sensor coordinates and follows an unfocused sensor switch', () => {
+  it('rounds sensor coordinates for display and preserves exact coordinates through untouched focus and blur', () => {
     const state = freshDefaultState();
     const [tx, rx] = state.map.sensors;
-    Object.assign(tx, { lat: 1.29667, lon: 103.855071 });
+    Object.assign(tx, { lat: 1.296670412345, lon: 103.95085490123456 });
     rx.lat = 1.314159;
     let selected = tx;
     const onChange = vi.fn((patch: Partial<typeof tx>) => { Object.assign(selected, patch); return undefined; });
     const latitude = renderInput(() => CommitField(commitField(sensorCard(state, selected, onChange), 'Latitude')));
     const longitude = renderInput(() => CommitField(commitField(sensorCard(state, selected, onChange), 'Longitude')));
     expect(latitude.value()).toBe('1.29667');
-    expect(longitude.value()).toBe('103.855071');
+    expect(longitude.value()).toBe('103.950855');
+    longitude.focus();
+    longitude.key('Enter');
+    longitude.blur();
     latitude.focus();
     latitude.blur();
     expect(onChange).not.toHaveBeenCalled();
-    expect(tx.lat).toBe(1.29667);
+    expect(tx.lat).toBe(1.296670412345);
+    expect(tx.lon).toBe(103.95085490123456);
     latitude.focus();
-    latitude.type('1.296671');
+    latitude.type('1.29667123456');
     latitude.blur();
     selected = rx;
-    expect(tx.lat).toBe(1.296671);
+    expect(tx.lat).toBe(1.29667123456);
     expect(latitude.value()).toBe('1.314159');
   });
 
@@ -707,7 +937,7 @@ describe('workspace link budget', () => {
         const elevation = { ...useElevationTiles(), groundAt };
         const buildings = useBuildingTiles();
         const tree = MapWorkspace({
-          state, setState, pin, setPin, elevation, buildings,
+          state, setState, pin, setPin, elevation, buildings, replacement: 0, mapSession: { current: {} },
         });
         onEdit = findElement<ComponentProps<typeof LinkBudgetDrawer>>(tree, element => element.type === LinkBudgetDrawer)!.props.onEdit;
         return tree;

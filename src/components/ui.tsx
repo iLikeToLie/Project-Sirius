@@ -62,14 +62,14 @@ export function Toggle({ label, checked, onChange, disabled }: {
 }
 
 /** A numeric field that validates and commits on Enter or blur, so partial typing never moves anything. */
-export function CommitField({ label, value, unit, onCommit, help, disabled, ariaLabel, preservePrecision }: {
-  label: string; value: number; unit: string; onCommit: (value: number) => string | undefined; help?: string; disabled?: boolean; ariaLabel?: string; preservePrecision?: boolean;
+export function CommitField({ label, value, unit, onCommit, help, disabled, ariaLabel, preservePrecision, decimals = 2 }: {
+  label: string; value: number; unit: string; onCommit: (value: number) => string | undefined; help?: string; disabled?: boolean; ariaLabel?: string; preservePrecision?: boolean; decimals?: number;
 }) {
   const [text, setText] = useState(String(value));
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const edited = useRef(false);
-  const displayValue = Number.isFinite(value) ? String(preservePrecision ? value : Number(value.toFixed(2))) : '';
+  const displayValue = Number.isFinite(value) ? String(preservePrecision ? value : Number(value.toFixed(decimals))) : '';
   useEffect(() => { if (!editing) setText(displayValue); }, [displayValue, editing]);
   const commit = () => {
     setEditing(false);

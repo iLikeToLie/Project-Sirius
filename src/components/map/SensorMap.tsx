@@ -20,6 +20,7 @@ const ONEMAP_ATTRIBUTION = '©OneMap Singapore ODL v1.0';
 const ELEVATION_ATTRIBUTION = '©JAXA, ALOS World 3D-30m (AW3D30)';
 // Pan margin beyond Singapore (about 33 km), so a setup near the coast can still be centred in view.
 const PAD = 0.3;
+const MIN_ZOOM = 10.5;
 
 export interface MapLink { from: LatLon; to: LatLon; kind: 'intended' | 'interference'; tone: string; emphasis: boolean; label?: string }
 export interface MapZones {
@@ -35,7 +36,11 @@ export interface MapZones {
   outlines: { sensitivity: LatLon[][]; required: LatLon[][]; interference: LatLon[][] };
 }
 export interface MapView { southWest: LatLon; northEast: LatLon; center: LatLon; width: number; height: number; zoom: number }
-export interface SensorMapHandle { fitSensors(): void; zoomBy(delta: number): void }
+export interface SensorMapHandle { fitSensors(): void; zoomBy(delta: number): void; panTo(at: LatLon): void; getView(): MapView }
+export interface MapSession {
+  handledReplacement?: number;
+  camera?: { center: LatLon; zoom: number; bearing: number; pitch: number };
+}
 
 const RADIO_TOWER = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9M7.8 4.7a6.14 6.14 0 0 0-.8 7.5M16.2 4.8c2 2 2.26 5.11.8 7.47M19.1 1.9a9.96 9.96 0 0 1 0 14.1M9.5 18h5m-6.5 4 4-11 4 11"/><circle cx="12" cy="9" r="2"/></svg>';
 
@@ -139,7 +144,7 @@ export function ringIsSector(points: LatLon[], sensors: Sensor[], antennaModels:
   return !!best && resolveAntenna({ antennaModels }, best).kind !== 'omni';
 }
 
-export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zones, rings, basemap, buildings = false, onBasemapFallback, frequencyGhz, handleRef, onSelect, onDrag, onDragEnd, onNudge, onRotate, onView }: {
+export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zones, rings, basemap, buildings = false, onBasemapFallback, frequencyGhz, handleRef, replacement, mapSession, onSelect, onDrag, onDragEnd, onNudge, onRotate, onView }: {
   /** Sets a sector antenna's azimuth (whole degrees) and stops it tracking. */
   onRotate: (id: string, azimuthDeg: number) => void;
   sensors: Sensor[];
@@ -155,6 +160,8 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
   onBasemapFallback: () => void;
   frequencyGhz: number;
   handleRef: React.MutableRefObject<SensorMapHandle | null>;
+  replacement: number;
+  mapSession: React.MutableRefObject<MapSession>;
   onSelect: (id: string) => void;
   onDrag: (id: string, at: LatLon) => void;
   onDragEnd: (id: string, at: LatLon) => void;
@@ -182,11 +189,15 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
     const container = containerRef.current;
     if (!container) return undefined;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const { camera } = mapSession.current;
+    const center = camera?.center ?? SG_REFERENCE;
     const map = new maplibregl.Map({
       container,
-      center: [SG_REFERENCE.lon, SG_REFERENCE.lat],
-      zoom: 14,
-      minZoom: 10.5,
+      center: [center.lon, center.lat],
+      zoom: camera?.zoom ?? 14,
+      bearing: camera?.bearing ?? 0,
+      pitch: camera?.pitch ?? 0,
+      minZoom: Math.min(MIN_ZOOM, camera?.zoom ?? MIN_ZOOM),
       maxZoom: 19,
       maxBounds: [[SG_BOUNDS.minLon - PAD, SG_BOUNDS.minLat - PAD], [SG_BOUNDS.maxLon + PAD, SG_BOUNDS.maxLat + PAD]],
       attributionControl: { compact: false },
@@ -209,17 +220,22 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
     });
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
-    const reportView = () => {
+    const getView = (): MapView => {
       const b = map.getBounds();
       const c = map.getCenter();
-      callbacks.current.onView({
+      return {
         southWest: { lat: b.getSouth(), lon: b.getWest() },
         northEast: { lat: b.getNorth(), lon: b.getEast() },
         center: { lat: c.lat, lon: c.lng },
         width: container.clientWidth,
         height: container.clientHeight,
         zoom: map.getZoom(),
-      });
+      };
+    };
+    const reportView = () => {
+      const view = getView();
+      mapSession.current.camera = { center: view.center, zoom: view.zoom, bearing: map.getBearing(), pitch: map.getPitch() };
+      callbacks.current.onView(view);
     };
     map.on('load', () => {
       const line = { 'line-cap': 'round' as const, 'line-join': 'round' as const };
@@ -261,7 +277,20 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
         // Leave room for the floating cards only where they float over the map; otherwise the padding can exceed the canvas and the fit is refused.
         const overlaid = container.clientWidth > 1000 && !container.closest('.panels-hidden');
         const padding = overlaid ? { top: 110, bottom: 70, left: 320, right: 420 } : 48;
-        map.fitBounds(bounds, { padding, maxZoom: 16, duration: reduceMotion ? 0 : 400 });
+        const options = { padding, maxZoom: 16 };
+        const fitted = map.cameraForBounds(bounds, options);
+        if (fitted?.zoom === undefined) return;
+        // On narrow screens a wide scenario can require a zoom below the usual floor.
+        map.setMinZoom(Math.min(MIN_ZOOM, fitted.zoom));
+        // Apply the fitted camera immediately so Add reads the destination even before React handles onView.
+        map.fitBounds(bounds, { ...options, linear: true, duration: 0 });
+      },
+      getView,
+      panTo({ lat, lon }) {
+        const center: [number, number] = [lon, lat];
+        const { x, y } = map.project(center);
+        if (x >= 0 && x <= container.clientWidth && y >= 0 && y <= container.clientHeight) return;
+        map.easeTo({ center, duration: reduceMotion ? 0 : 250 });
       },
       zoomBy(delta) { map.easeTo({ zoom: map.getZoom() + delta, duration: reduceMotion ? 0 : 250 }); },
     };
@@ -275,7 +304,16 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
       mapRef.current = null;
       handleRef.current = null;
     };
-  }, [handleRef]);
+  }, [handleRef, mapSession]);
+
+  const hasSensors = sensors.length > 0;
+  useEffect(() => {
+    if (!loaded || mapSession.current.handledReplacement === replacement) return;
+    // Wait for the first sensor on initial load. An empty replacement after a fit has no camera action.
+    if (!hasSensors && mapSession.current.handledReplacement === undefined) return;
+    mapSession.current.handledReplacement = replacement;
+    if (hasSensors) handleRef.current?.fitSensors();
+  }, [loaded, hasSensors, replacement, mapSession, handleRef]);
 
   // Markers: created once per sensor and updated in place; a marker being dragged keeps its own position.
   useEffect(() => {

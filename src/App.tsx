@@ -21,6 +21,7 @@ import { debouncedSave } from './lib/debouncedSave';
 import { useBuildingTiles } from './components/map/useBuildingTiles';
 import { buildingsActive, sensorPaths, withBuildings } from './lib/buildings';
 import { useElevationTiles } from './components/map/useElevationTiles';
+import type { MapSession } from './components/map/SensorMap';
 import type { AppState, CalculatorSettings, LinkInputs, LinkObjective, PlacementScenario, ScreeningStatus } from './types';
 
 // MapLibre is large; load the map only when the Link workspace opens.
@@ -49,6 +50,8 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
 
 function App() {
   const [state, setState] = useState<AppState>(loadState);
+  const [replacement, setReplacement] = useState(0);
+  const mapSession = useRef<MapSession>({});
   const [scenarioSave] = useState(() => debouncedSave((value: AppState) => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
   }));
@@ -154,14 +157,19 @@ function App() {
     setTimeout(() => setSavedFlash(false), 1800);
   };
 
+  const replaceScenario = (next: AppState) => {
+    setPin(null);
+    setState(next);
+    setReplacement(current => current + 1);
+  };
+
   const importJson = async (file?: File) => {
     if (!file) return;
     try {
       const imported = validateImport(JSON.parse(await file.text()));
       if (!imported) throw new Error('Invalid scenario');
       if (!window.confirm(`Replace the current scenario with ${file.name}? Export first to keep a copy.`)) return;
-      setPin(null);
-      setState(imported);
+      replaceScenario(imported);
     } catch {
       window.alert('This file is not a valid Friis RF Planner scenario.');
     }
@@ -169,8 +177,7 @@ function App() {
 
   const resetScenario = () => {
     if (!window.confirm('Reset everything to defaults? This clears Calculator inputs, placement rows, all map sensors and antenna models. Export first to keep a copy.')) return;
-    setPin(null);
-    setState(freshDefaultState());
+    replaceScenario(freshDefaultState());
   };
 
   const nav = [
@@ -202,7 +209,7 @@ function App() {
 
         <div className="content">
           {view === 'calculator' && <CalculatorView state={state} setState={setState} setInput={setInput} editInput={editInput} result={result} link={link} objective={objective} setObjective={setObjective} profileSource={{ groundAt, useTerrainElevation: state.map.useTerrainElevation, ensureBox: elevation.ensureBox, ensureBuildings: withBuildingsOn ? buildings.ensurePaths : undefined }} />}
-          {view === 'workspace' && <Suspense fallback={<p className="muted">Loading map…</p>}><MapWorkspace state={state} setState={setState} elevation={elevation} buildings={buildings} pin={pin} setPin={setPin} onOpenAntennas={() => setView('antennas')} /></Suspense>}
+          {view === 'workspace' && <Suspense fallback={<p className="muted">Loading map…</p>}><MapWorkspace replacement={replacement} mapSession={mapSession} state={state} setState={setState} elevation={elevation} buildings={buildings} pin={pin} setPin={setPin} onOpenAntennas={() => setView('antennas')} /></Suspense>}
           {view === 'antennas' && <Suspense fallback={<p className="muted">Loading antennas…</p>}><AntennasTab map={state.map} setMap={(update) => setState((current) => ({ ...current, map: update(current.map) }))} onOpenWorkspace={() => setView('workspace')} /></Suspense>}
           {view === 'distance' && <DistanceView state={viewState} setState={setState} />}
           {view === 'gain' && <GainView state={viewState} setState={setState} />}
