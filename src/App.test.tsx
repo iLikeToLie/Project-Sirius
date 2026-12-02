@@ -1156,6 +1156,35 @@ it('uses the persisted receiver NF in both threshold previews', () => {
   expect(workspace).toContain('Derived threshold (N + I/N)</dt><dd>-95.0 dBm');
 });
 
+describe('Guide and mobile navigation', () => {
+  it('links from the Guide introduction to a glossary with a definition and example for each term', () => {
+    sweepView.current = 'guide';
+    let html: string;
+    try {
+      html = renderToStaticMarkup(<App />);
+    } finally {
+      sweepView.current = 'calculator';
+    }
+    expect(html).toMatch(/<a[^>]* href="#glossary">New to RF\? Start with the glossary<\/a>/);
+    const glossary = html.match(/<section[^>]* id="glossary"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
+    expect(glossary).toContain('>Glossary</h3>');
+    const terms = Array.from(glossary.matchAll(/<dt>([^<]+)<\/dt>/g), match => match[1]);
+    expect(terms).toEqual([
+      'dBm', 'dBi', 'EIRP', 'FSPL', 'Receiver sensitivity', 'Fade margin', 'Link margin',
+      'Interference threshold', 'Protected limit / protection margin', 'I/N', 'C/I', 'ACR', 'XPD',
+      'Aggregate vs worst-single interference',
+    ]);
+    const entries = glossary.match(/<dl[^>]*>[\s\S]*?<\/dl>/)?.[0] ?? '';
+    expect(entries.match(/<\/dt><dd>[^<]+<\/dd><dd>[^<]+<\/dd>/g)).toHaveLength(terms.length);
+  });
+
+  it('places the sticky navigation and compact header before the Calculator summary and inputs', () => {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toMatch(/<aside class="sidebar">[\s\S]*<nav class="section-nav"[^>]*>[\s\S]*<\/nav>[\s\S]*?<\/aside><main><header class="topbar">/);
+    expect(html).toMatch(/<header class="topbar">[\s\S]*?<\/header><div class="content">[\s\S]*?class="panel compact-objective-result"[\s\S]*?class="panel inputs-panel"/);
+  });
+});
+
 it.each(['distance', 'gain'])('keeps manual channel rejection and XPD in the %s sweep', view => {
   const state = freshDefaultState();
   state.map.sensors = [];
