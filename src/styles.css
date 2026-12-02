@@ -264,9 +264,24 @@ tbody tr:hover { background: var(--surface-elevated); }
 .placement-panel { padding: 22px; }
 .placement-panel .panel-heading { align-items: center; }
 .placement-panel .muted { margin-bottom: 0; font-size: 13px; }
-.placement-table { min-width: 1500px; }
+.placement-panel > .toggle { margin-top: 12px; }
+.placement-scroll {
+  --placement-rank-width: 48px;
+  --placement-scenario-width: 136px;
+  scroll-padding-inline-start: calc(var(--placement-rank-width) + var(--placement-scenario-width));
+}
+.placement-table { min-width: 1720px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.placement-table caption { text-align: left; padding: 8px 12px; color: var(--mute); }
+.placement-table th { white-space: normal; }
+.placement-table .placement-rank, .placement-table .placement-scenario { position: sticky; z-index: 1; padding-inline: 8px; }
+.placement-table .placement-rank { left: 0; width: var(--placement-rank-width); }
+.placement-table .placement-scenario { left: var(--placement-rank-width); width: var(--placement-scenario-width); border-right: 1px solid var(--hairline); }
+.placement-table td.placement-rank, .placement-table td.placement-scenario { background: var(--surface-card); }
+.placement-table tr:hover td.placement-rank, .placement-table tr:hover td.placement-scenario { background: var(--surface-elevated); }
+.placement-interference-margin { width: 145px; }
+.placement-table .status { white-space: normal; }
 .placement-table input { width: 78px; height: 32px; padding: 0 7px; font-size: 12px; }
-.placement-table td:nth-child(2) input { width: 150px; }
+.placement-table .placement-scenario input { width: 100%; }
 .rank { width: 27px; height: 27px; display: grid; place-items: center; border-radius: 7px; background: var(--surface-elevated); border: 1px solid var(--hairline); color: var(--body); font-weight: 600; }
 .emphasis { color: var(--ink); font-weight: 600; }
 
@@ -324,6 +339,7 @@ tbody tr:hover { background: var(--surface-elevated); }
   .metric-grid, .results-column, .guide-grid { grid-template-columns: 1fr; }
   .result-hero, .callout, .guide-hero { grid-column: auto; }
   .inputs-panel, .placement-panel { padding: 17px; }
+  .placement-scroll { --placement-scenario-width: 112px; }
   .panel-heading { flex-direction: column; }
   .schematic-status { align-items: flex-start; }
   .power-value { font-size: 38px; }
@@ -694,8 +710,8 @@ button.shared-loss-chip:hover { color: var(--ink); }
 .drawer-summary b { color: var(--link-accent, var(--ink)); }
 .drawer-body { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; padding: 0 12px 12px; overflow: auto; }
 .drawer-tabs { flex: none; margin: 0 12px 8px; }
-.drawer-matrix-panel { overflow: auto; min-height: 0; padding: 0 12px 12px; }
-.interference-matrix table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.drawer-matrix-panel { overflow: auto; min-height: 0; max-width: 100%; padding: 0 12px 12px; }
+.interference-matrix table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .interference-matrix caption { text-align: left; color: var(--mute); padding-bottom: 8px; }
 .interference-matrix th, .interference-matrix td { border: 1px solid var(--hairline); padding: 8px; text-align: left; min-width: 145px; }
 .interference-matrix th { font-weight: 600; }

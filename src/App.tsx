@@ -12,10 +12,11 @@ import { LimitsSection, ReceiverSection } from './components/calculator/Calculat
 import { CalculatorAnalysisPanel, useCalculatorAnalysisTab } from './components/calculator/CalculatorAnalysisPanel';
 import { calculatorDetails, formatLinearPower, formatLinkBudget } from './lib/calculatorExtras';
 import { normalizeState, validateImport } from './lib/state';
-import { CommitField, NumberField, ReadoutTile, StatusBadge, statusTone } from './components/ui';
+import { CommitField, NumberField, ReadoutTile, StatusBadge, statusTone, Toggle } from './components/ui';
+import { isBoolean, usePref } from './components/usePref';
 import { activeLinkDetails, applyInputEdit, linkedObjective, linkedStatus, pinForEdit, type LinkPin } from './lib/activeLink';
 import { trackMap } from './lib/antenna';
-import { assessReceiver } from './lib/interference';
+import { assessReceiver, effectiveMarginDb } from './lib/interference';
 import { effectiveObjective, evaluatePairs, resolveDesiredTxs } from './lib/sensors';
 import { debouncedSave } from './lib/debouncedSave';
 import { useBuildingTiles } from './components/map/useBuildingTiles';
@@ -79,7 +80,8 @@ function App() {
     const candidates = pin.scope === 'pair' ? state.map.sensors.filter(s => s.role === 'tx') : rx ? resolveDesiredTxs(state.map, rx, groundAt) : [];
     if (rx?.role !== 'rx' || !candidates.some(s => s.id === pin.txId)) setPin(null);
   }, [pin, state.map, groundAt]);
-  const calculator = view === 'calculator' || view === 'distance' || view === 'gain' ? state.calculator : undefined;
+  const showsSweep = view === 'distance' || view === 'gain';
+  const calculator = view === 'calculator' || showsSweep ? state.calculator : undefined;
   const readsObjective = view === 'calculator' || view === 'placement';
   const linkMap = useMemo(() => readsObjective ? trackMap(state.map) : state.map, [readsObjective, state.map]);
   const link = useMemo(() => activeLinkDetails({ inputs: state.inputs, map: linkMap, calculator }, groundAt, pin),
@@ -93,6 +95,11 @@ function App() {
   }, state.inputs, groundAt) : [], [readsObjective, rx, linkMap, state.inputs, groundAt]);
   const displayedPair = rxPairs.find(path => path.txId === txId);
   const objective = readsObjective && rx ? linkedObjective(linkMap, rx, displayedPair) : state.linkObjective;
+  const sweepAvoidance = showsSweep && (rx
+    ? !resolveDesiredTxs(linkMap, rx, groundAt).some(tx => tx.id === txId)
+    : objective === 'avoidance');
+  const sweepProtectedLimit = sweepAvoidance ? link.inputs.interferenceThresholdDbm
+    - (rx ? effectiveMarginDb(linkMap, rx) : (calculator ?? DEFAULT_CALCULATOR).protectionMarginDb) : undefined;
   const result = useMemo(() => {
     const calculated = displayedPair?.result ?? calculateLink(link.inputs, objective);
     if (view !== 'calculator' || !pair) return calculated;
@@ -211,8 +218,8 @@ function App() {
           {view === 'calculator' && <CalculatorView state={state} setState={setState} setInput={setInput} editInput={editInput} result={result} link={link} objective={objective} setObjective={setObjective} profileSource={{ groundAt, useTerrainElevation: state.map.useTerrainElevation, ensureBox: elevation.ensureBox, ensureBuildings: withBuildingsOn ? buildings.ensurePaths : undefined }} />}
           {view === 'workspace' && <Suspense fallback={<p className="muted">Loading map…</p>}><MapWorkspace replacement={replacement} mapSession={mapSession} state={state} setState={setState} elevation={elevation} buildings={buildings} pin={pin} setPin={setPin} onOpenAntennas={() => setView('antennas')} /></Suspense>}
           {view === 'antennas' && <Suspense fallback={<p className="muted">Loading antennas…</p>}><AntennasTab map={state.map} groundAt={groundAt} setMap={(update) => setState((current) => ({ ...current, map: update(current.map) }))} onOpenWorkspace={() => setView('workspace')} /></Suspense>}
-          {view === 'distance' && <DistanceView state={viewState} setState={setState} />}
-          {view === 'gain' && <GainView state={viewState} setState={setState} />}
+          {view === 'distance' && <DistanceView state={viewState} setState={setState} protectedLimitDbm={sweepProtectedLimit} />}
+          {view === 'gain' && <GainView state={viewState} setState={setState} protectedLimitDbm={sweepProtectedLimit} />}
           {view === 'placement' && <PlacementView state={viewState} setState={setState} objective={objective} />}
           {view === 'guide' && <GuideView />}
         </div>
@@ -413,31 +420,56 @@ function useSweepInputs(inputs: LinkInputs, sweptGain?: 'tx' | 'rx') {
     otherLossDb, sensitivityDbm, interferenceThresholdDbm, fadeMarginTargetDb]);
 }
 
-function DistanceView({ state, setState }: { state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>> }) {
+type SweepViewProps = {
+  state: AppState;
+  setState: React.Dispatch<React.SetStateAction<AppState>>;
+  protectedLimitDbm?: number;
+};
+
+function sweepReferences(inputs: LinkInputs, pointCount: number, protectedLimitDbm?: number) {
+  const levels = [
+    { label: 'Receiver sensitivity', levelDbm: inputs.sensitivityDbm, borderColor: '#b5a1ff', borderDash: [2, 4] },
+    { label: 'Required level', levelDbm: inputs.sensitivityDbm + inputs.fadeMarginTargetDb, borderColor: '#d7ddee', borderDash: [10, 5] },
+    { label: 'Interference threshold', levelDbm: inputs.interferenceThresholdDbm, borderColor: '#ff6b6b', borderDash: [5, 5] },
+  ];
+  if (protectedLimitDbm !== undefined) {
+    levels.push({ label: 'Protected limit', levelDbm: protectedLimitDbm, borderColor: '#f38bd7', borderDash: [9, 4, 2, 4] });
+  }
+  return {
+    datasets: levels.map(({ levelDbm, ...style }) => ({
+      ...style, data: Array<number>(pointCount).fill(levelDbm), pointRadius: 0, borderWidth: 1.5,
+    })),
+    headers: levels.map(({ label }) => `${label} (dBm)`),
+    cells: levels.map(({ levelDbm }) => formatNumber(levelDbm)),
+  };
+}
+
+function DistanceView({ state, setState, protectedLimitDbm }: SweepViewProps) {
   const inputs = useSweepInputs(state.inputs);
   const { distanceSweep: settings } = state;
   const points = useMemo(() => distanceSweep(inputs, settings), [inputs, settings]);
+  const references = sweepReferences(state.inputs, points.length, protectedLimitDbm);
   const setSetting = (key: keyof AppState['distanceSweep'], value: number) => setState((current) => ({ ...current, distanceSweep: { ...current.distanceSweep, [key]: value } }));
   const data = { labels: points.map((p) => p.distanceM), datasets: [
     { label: 'Received power', data: points.map((p) => p.receivedPowerDbm), borderColor: '#ffb347', backgroundColor: 'rgba(255,179,71,.10)', fill: true, tension: .2, pointRadius: 0, borderWidth: 2.5 },
-    { label: 'Receiver sensitivity', data: points.map(() => state.inputs.sensitivityDbm), borderColor: '#72b7ff', borderDash: [7, 6], pointRadius: 0, borderWidth: 1.5 },
-    { label: 'Interference threshold', data: points.map(() => state.inputs.interferenceThresholdDbm), borderColor: '#ff6b6b', borderDash: [7, 6], pointRadius: 0, borderWidth: 1.5 },
+    ...references.datasets,
   ] };
-  return <SweepLayout title={`${state.inputs.scenarioName} · Power vs distance`} description="Sweep Tx-to-Rx separation while all other calculator inputs remain fixed." controls={<><NumberField label="Minimum distance" unit="m" min={0.000001} value={state.distanceSweep.minDistanceM} onChange={(v) => setSetting('minDistanceM', v)} /><NumberField label="Maximum distance" unit="m" min={0.000001} value={state.distanceSweep.maxDistanceM} onChange={(v) => setSetting('maxDistanceM', v)} /><NumberField label="Distance step" unit="m" min={0.000001} value={state.distanceSweep.stepM} onChange={(v) => setSetting('stepM', v)} /><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 1,000</small></div></>} chart={<SweepChart data={data} xTitle="Distance (m)" />} table={<SimpleSweepTable headers={['Distance (m)', 'Received power (dBm)', 'Sensitivity (dBm)', 'Interference threshold (dBm)']} rows={points.slice(0, 20).map((p) => [formatNumber(p.distanceM), formatNumber(p.receivedPowerDbm), formatNumber(state.inputs.sensitivityDbm), formatNumber(state.inputs.interferenceThresholdDbm)])} total={points.length} />} />;
+  return <SweepLayout title={`${state.inputs.scenarioName} · Power vs distance`} description="Sweep Tx-to-Rx separation while all other calculator inputs remain fixed." controls={<><NumberField label="Minimum distance" unit="m" min={0.000001} value={state.distanceSweep.minDistanceM} onChange={(v) => setSetting('minDistanceM', v)} /><NumberField label="Maximum distance" unit="m" min={0.000001} value={state.distanceSweep.maxDistanceM} onChange={(v) => setSetting('maxDistanceM', v)} /><NumberField label="Distance step" unit="m" min={0.000001} value={state.distanceSweep.stepM} onChange={(v) => setSetting('stepM', v)} /><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 1,000</small></div></>} chart={<SweepChart data={data} xTitle="Distance (m)" />} table={<SimpleSweepTable headers={['Distance (m)', 'Received power (dBm)', ...references.headers]} rows={points.slice(0, 20).map((p) => [formatNumber(p.distanceM), formatNumber(p.receivedPowerDbm), ...references.cells])} total={points.length} />} />;
 }
 
-function GainView({ state, setState }: { state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>> }) {
+function GainView({ state, setState, protectedLimitDbm }: SweepViewProps) {
   const { gainSweep: settings } = state;
   const inputs = useSweepInputs(state.inputs, settings.gainToSweep);
   const points = useMemo(() => gainSweep(inputs, settings), [inputs, settings]);
+  const references = sweepReferences(state.inputs, points.length, protectedLimitDbm);
   const setSetting = <K extends keyof AppState['gainSweep']>(key: K, value: AppState['gainSweep'][K]) => setState((current) => ({ ...current, gainSweep: { ...current.gainSweep, [key]: value } }));
   const colors = ['#ffb347', '#72b7ff', '#34d399'];
-  const data = { labels: points.map((p) => p.gainDbi), datasets: [
-    ...state.gainSweep.distancesM.map((distance, curve) => ({ label: `Curve ${curve + 1} · ${distance} m`, data: points.map((p) => p.receivedPowerDbm[curve]), borderColor: colors[curve], pointRadius: 0, borderWidth: 2.3, tension: .15 })),
-    { label: 'Receiver sensitivity', data: points.map(() => state.inputs.sensitivityDbm), borderColor: '#72b7ff', borderDash: [7, 6], pointRadius: 0, borderWidth: 1.5 },
-    { label: 'Interference threshold', data: points.map(() => state.inputs.interferenceThresholdDbm), borderColor: '#ff6b6b', borderDash: [7, 6], pointRadius: 0, borderWidth: 1.5 },
-  ] };
-  return <SweepLayout title={`Power vs ${state.gainSweep.gainToSweep === 'tx' ? 'Tx' : 'Rx'} antenna gain`} description="Compare three distances while sweeping either transmit or receive antenna gain." controls={<><label className="field"><span>Gain to sweep</span><select value={state.gainSweep.gainToSweep} onChange={(e) => setSetting('gainToSweep', e.target.value as 'tx' | 'rx')}><option value="tx">Tx antenna gain</option><option value="rx">Rx antenna gain</option></select></label><NumberField label="Minimum gain" unit="dBi" value={state.gainSweep.minGainDbi} onChange={(v) => setSetting('minGainDbi', v)} /><NumberField label="Maximum gain" unit="dBi" value={state.gainSweep.maxGainDbi} onChange={(v) => setSetting('maxGainDbi', v)} /><NumberField label="Gain step" unit="dB" min={0.000001} value={state.gainSweep.stepDb} onChange={(v) => setSetting('stepDb', v)} /><div className="distance-controls"><span>Comparison distances</span>{state.gainSweep.distancesM.map((distance, index) => <NumberField key={index} label={`Curve ${index + 1}`} unit="m" min={0.000001} value={distance} onChange={(value) => { const distances = [...state.gainSweep.distancesM] as [number, number, number]; distances[index] = value; setSetting('distancesM', distances); }} />)}</div><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 301</small></div></>} chart={<SweepChart data={data} xTitle="Swept gain (dBi)" />} table={<SimpleSweepTable headers={['Gain (dBi)', ...state.gainSweep.distancesM.map((d, i) => `Curve ${i + 1} · ${d} m`)]} rows={points.slice(0, 20).map((p) => [formatNumber(p.gainDbi), ...p.receivedPowerDbm.map((v) => formatNumber(v))])} total={points.length} />} />;
+  const curves = settings.distancesM.map((distance, curve) => ({
+    label: `Curve ${curve + 1} · ${distance} m`, data: points.map((p) => p.receivedPowerDbm[curve]),
+    borderColor: colors[curve], pointRadius: 0, borderWidth: 2.3, tension: .15,
+  }));
+  const data = { labels: points.map((p) => p.gainDbi), datasets: [...curves, ...references.datasets] };
+  return <SweepLayout title={`Power vs ${state.gainSweep.gainToSweep === 'tx' ? 'Tx' : 'Rx'} antenna gain`} description="Compare three distances while sweeping either transmit or receive antenna gain." controls={<><label className="field"><span>Gain to sweep</span><select value={state.gainSweep.gainToSweep} onChange={(e) => setSetting('gainToSweep', e.target.value as 'tx' | 'rx')}><option value="tx">Tx antenna gain</option><option value="rx">Rx antenna gain</option></select></label><NumberField label="Minimum gain" unit="dBi" value={state.gainSweep.minGainDbi} onChange={(v) => setSetting('minGainDbi', v)} /><NumberField label="Maximum gain" unit="dBi" value={state.gainSweep.maxGainDbi} onChange={(v) => setSetting('maxGainDbi', v)} /><NumberField label="Gain step" unit="dB" min={0.000001} value={state.gainSweep.stepDb} onChange={(v) => setSetting('stepDb', v)} /><div className="distance-controls"><span>Comparison distances</span>{state.gainSweep.distancesM.map((distance, index) => <NumberField key={index} label={`Curve ${index + 1}`} unit="m" min={0.000001} value={distance} onChange={(value) => { const distances = [...state.gainSweep.distancesM] as [number, number, number]; distances[index] = value; setSetting('distancesM', distances); }} />)}</div><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 301</small></div></>} chart={<SweepChart data={data} xTitle="Swept gain (dBi)" />} table={<SimpleSweepTable headers={['Gain (dBi)', ...curves.map(({ label }) => label), ...references.headers]} rows={points.slice(0, 20).map((p) => [formatNumber(p.gainDbi), ...p.receivedPowerDbm.map((v) => formatNumber(v)), ...references.cells])} total={points.length} />} />;
 }
 
 function SweepLayout({ title, description, controls, chart, table }: { title: string; description: string; controls: React.ReactNode; chart: React.ReactNode; table: React.ReactNode }) {
@@ -448,10 +480,72 @@ function SimpleSweepTable({ headers, rows, total }: { headers: string[]; rows: s
   return <><div className="panel-heading"><div><p className="eyebrow">DATA PREVIEW</p><h3>First {Math.min(20, total)} of {total} points</h3></div></div><div className="table-scroll"><table><thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div></>;
 }
 
+const PLACEMENT_FIELDS = [
+  ['distanceM', 'Distance (m)'],
+  ['txGainDbi', 'Tx gain (dBi)'],
+  ['rxGainDbi', 'Rx gain (dBi)'],
+  ['txLossDb', 'Tx loss (dB)'],
+  ['rxLossDb', 'Rx loss (dB)'],
+  ['polarizationLossDb', 'Pol. loss (dB)'],
+  ['obstructionLossDb', 'Obstr. loss (dB)'],
+  ['otherLossDb', 'Other loss (dB)'],
+] as const;
+const PLACEMENT_RANK_LABEL = 'Received-power rank (1 = strongest)';
+
 function PlacementView({ state, setState, objective }: { state: AppState; objective: LinkObjective; setState: React.Dispatch<React.SetStateAction<AppState>> }) {
+  const [sortByRank, setSortByRank] = usePref('sortPlacementsByRank', false, isBoolean);
+  const [editingOrder, setEditingOrder] = useState<Map<string, number> | null>(null);
   const rows = useMemo(() => calculatePlacements(state.inputs, state.placements, objective), [state.inputs, state.placements, objective]);
+  const visibleRows = sortByRank ? [...rows].sort((a, b) => editingOrder
+    ? (editingOrder.get(a.id) ?? rows.length) - (editingOrder.get(b.id) ?? rows.length)
+    : (a.rank || rows.length + 1) - (b.rank || rows.length + 1)) : rows;
   const update = (id: string, key: keyof PlacementScenario, value: string | number) => setState((current) => ({ ...current, placements: current.placements.map((row) => row.id === id ? { ...row, [key]: value } : row) }));
-  return <section className="panel placement-panel"><div className="panel-heading"><div><p className="eyebrow">PLACEMENT COMPARISON</p><h2>Compare candidate sites</h2><p className="muted">Uses the calculator's transmit power, frequency, thresholds, fade target, and <b>{objective === 'desired' ? 'desired communication' : 'interference avoidance'}</b> objective. Each row supplies its own gains, distance, and losses.</p></div><span className="version-chip">{rows.length} SCENARIOS</span></div><div className="table-scroll"><table className="placement-table"><thead><tr><th>Rank</th><th>Scenario</th><th>Distance (m)</th><th>Tx gain</th><th>Rx gain</th><th>Tx loss</th><th>Rx loss</th><th>Pol.</th><th>Obstr.</th><th>Other</th><th>Total loss</th><th>Power (dBm)</th><th>Link margin</th><th>Interference margin</th><th>Status</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><span className="rank">{row.rank || '—'}</span></td><td><input aria-label="Scenario name" value={row.name} onChange={(e) => update(row.id, 'name', e.target.value)} /></td>{(['distanceM','txGainDbi','rxGainDbi','txLossDb','rxLossDb','polarizationLossDb','obstructionLossDb','otherLossDb'] as const).map((key) => <td key={key}><input aria-label={key} type="number" value={row[key]} onChange={(e) => update(row.id, key, Number(e.target.value))} /></td>)}<td>{formatNumber(row.totalLossDb)}</td><td className="emphasis">{formatNumber(row.receivedPowerDbm)}</td><td>{formatNumber(row.linkMarginDb)}</td><td>{formatNumber(row.interferenceMarginDb)}</td><td><StatusBadge status={row.status} /></td></tr>)}</tbody></table></div></section>;
+  return (
+    <section className="panel placement-panel">
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">PLACEMENT COMPARISON</p>
+          <h2>Compare candidate sites</h2>
+          <p className="muted">Uses the calculator's transmit power, frequency, thresholds, fade target, and <b>{objective === 'desired' ? 'desired communication' : 'interference avoidance'}</b> objective. Each row supplies its own gains, distance, and losses.</p>
+        </div>
+        <span className="version-chip">{rows.length} SCENARIOS</span>
+      </div>
+      <Toggle label="Sort by received-power rank" checked={sortByRank} onChange={setSortByRank} />
+      <div className="table-scroll placement-scroll" tabIndex={0} role="region" aria-label="Placement comparison">
+        <table className="placement-table">
+          <caption>{PLACEMENT_RANK_LABEL}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="placement-rank" title={PLACEMENT_RANK_LABEL}>Rank</th>
+              <th scope="col" className="placement-scenario">Scenario</th>
+              {PLACEMENT_FIELDS.map(([key, label]) => <th key={key} scope="col">{label}</th>)}
+              <th scope="col">Total loss</th><th scope="col">Power (dBm)</th><th scope="col">Link margin</th>
+              <th scope="col" className="placement-interference-margin">Interference margin</th><th scope="col">Status</th>
+            </tr>
+          </thead>
+          {/* Keep tab order stable while the user moves between fields. Ranks still update live. */}
+          <tbody onFocus={() => {
+            if (sortByRank) setEditingOrder(current => current ?? new Map(visibleRows.map((row, index) => [row.id, index])));
+          }} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setEditingOrder(null);
+          }}>
+            {visibleRows.map(row => (
+              <tr key={row.id}>
+                <td className="placement-rank"><span className="rank">{row.rank || '—'}</span></td>
+                <td className="placement-scenario"><input aria-label={`Scenario name for ${row.name}`} value={row.name} onChange={e => update(row.id, 'name', e.target.value)} /></td>
+                {PLACEMENT_FIELDS.map(([key, label]) => <td key={key}><input aria-label={`${label} for ${row.name}`} type="number" value={row[key]} onChange={e => update(row.id, key, Number(e.target.value))} /></td>)}
+                <td>{formatNumber(row.totalLossDb)}</td>
+                <td className="emphasis">{formatNumber(row.receivedPowerDbm)}</td>
+                <td>{formatNumber(row.linkMarginDb)}</td>
+                <td>{formatNumber(row.interferenceMarginDb)}</td>
+                <td><StatusBadge status={row.status} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
 }
 
 const GLOSSARY = [

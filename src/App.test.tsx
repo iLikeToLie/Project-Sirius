@@ -1,5 +1,6 @@
 import { Children, isValidElement, type ComponentProps, type MemoExoticComponent, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Chart, type LegendItem } from 'chart.js';
 import maplibregl from 'maplibre-gl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App, { CalculatorView } from './App';
@@ -30,6 +31,10 @@ import { AntennasTab } from './components/AntennasTab';
 import { TiltTowardTarget } from './components/TiltTowardTarget';
 import { evaluatePairs } from './lib/sensors';
 import type { AppState } from './types';
+import SweepChart from './components/SweepChart';
+
+const { readFileSync } = await vi.importActual<{ readFileSync: (path: URL, encoding: 'utf8') => string }>('node:fs');
+const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
 const { sweepView, fieldHooks } = vi.hoisted(() => ({
   sweepView: { current: 'calculator' },
@@ -1202,6 +1207,146 @@ it.each(['distance', 'gain'])('keeps manual channel rejection and XPD in the %s 
     expect(renderToStaticMarkup(<App />)).toContain(`<td>${formatNumber(expected)}</td>`);
   } finally {
     sweepView.current = 'calculator';
+    vi.unstubAllGlobals();
+  }
+});
+
+describe('Placements and sweep views', () => {
+  afterEach(() => {
+    sweepView.current = 'calculator';
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  function setup(view: 'placement' | 'distance' | 'gain', state: AppState) {
+    const localStorage = { getItem: () => JSON.stringify(state), setItem: vi.fn() };
+    vi.stubGlobal('localStorage', localStorage);
+    vi.stubGlobal('window', { localStorage: { getItem: () => null, setItem: vi.fn() }, addEventListener: noop });
+    vi.stubGlobal('document', { addEventListener: noop, createElement: () => ({ click: noop }) });
+    sweepView.current = view;
+    let app: ReactNode;
+    let panel: ReactNode;
+    function Probe() {
+      app = App();
+      const child = findElement<{ state: AppState; setState: unknown }>(app, element => 'setState' in element.props)!;
+      panel = (child.type as (props: typeof child.props) => ReactNode)(child.props);
+      return null;
+    }
+    const render = renderWithState(() => {
+      renderToStaticMarkup(<Probe />);
+      return panel;
+    }, true);
+    return {
+      render,
+      exportButton: () => findElement<ComponentProps<'button'>>(app, element => element.props['aria-label'] === 'Export scenario')!.props,
+    };
+  }
+
+  it('uses compact sticky column hooks and gives placement inputs their column and row names', () => {
+    const state = freshDefaultState();
+    const { render } = setup('placement', state);
+    const html = renderToStaticMarkup(render());
+    expect(html).toContain('<caption>Received-power rank (1 = strongest)</caption>');
+    expect(html).toMatch(/<th[^>]*class="placement-rank"[^>]*title="Received-power rank \(1 = strongest\)">Rank<\/th>/);
+    expect(html).toMatch(/<th[^>]*class="placement-scenario"[^>]*>Scenario<\/th>/);
+    expect(html).toContain('<td class="placement-rank">');
+    expect(html).toContain('<td class="placement-scenario">');
+    expect(html).toContain('aria-label="Tx gain (dBi) for Rooftop direct LOS"');
+    expect(html).toContain('aria-label="Distance (m) for Rooftop alternate"');
+    expect(html).toContain('>Tx gain (dBi)</th>');
+    expect(styles).toMatch(/\.placement-table \.placement-rank, \.placement-table \.placement-scenario\s*\{[^}]*position: sticky/);
+    expect(styles).toMatch(/\.placement-table \.placement-scenario\s*\{\s*left: var\(--placement-rank-width\)/);
+  });
+
+  it('sorts valid rows by received-power rank, keeps order during editing, and exports saved order', async () => {
+    vi.useFakeTimers();
+    const state = freshDefaultState();
+    state.map.sensors = [];
+    const [strong, weak, invalid] = state.placements;
+    state.placements = [{ ...invalid, distanceM: 0 }, weak, strong];
+    const { render, exportButton } = setup('placement', state);
+    const body = () => findElement<ComponentProps<'tbody'>>(render(), element => element.type === 'tbody')!.props;
+    const order = () => Children.toArray(body().children).map(row =>
+      findElement<ComponentProps<'input'>>(row, input => input.type === 'input')!.props.value);
+
+    expect(order()).toEqual([invalid.name, weak.name, strong.name]);
+    const toggle = findElement<ComponentProps<typeof Toggle>>(render(), element => element.type === Toggle)!;
+    expect(toggle.props.label).toBe('Sort by received-power rank');
+    toggle.props.onChange(true);
+    expect(order()).toEqual([strong.name, weak.name, invalid.name]);
+    expect(window.localStorage.setItem).toHaveBeenCalledWith('friis-rf:pref:sortPlacementsByRank', 'true');
+
+    body().onFocus!({} as never);
+    const distance = findElement<ComponentProps<'input'>>(render(), element => element.props['aria-label'] === `Distance (m) for ${strong.name}`)!;
+    distance.props.onChange!({ target: { value: '20000' } } as never);
+    expect(order()).toEqual([strong.name, weak.name, invalid.name]);
+    body().onBlur!({ currentTarget: { contains: () => true }, relatedTarget: {} } as never);
+    expect(order()).toEqual([strong.name, weak.name, invalid.name]);
+    body().onBlur!({ currentTarget: { contains: () => false }, relatedTarget: null } as never);
+    expect(order()).toEqual([weak.name, strong.name, invalid.name]);
+
+    const download = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:scenario');
+    exportButton().onClick!({} as never);
+    const blob = download.mock.calls[0][0];
+    expect(blob).toBeInstanceOf(Blob);
+    const saved = JSON.parse(await (blob as Blob).text()) as AppState;
+    expect(saved.placements).toEqual([state.placements[0], weak, { ...strong, distanceM: 20000 }]);
+    expect(Object.keys(saved).sort()).toEqual(Object.keys(state).sort());
+  });
+
+  it.each(['distance', 'gain'] as const)('shows styled reference levels and matching preview headers on the %s sweep', view => {
+    const state = freshDefaultState();
+    state.map.sensors = [];
+    state.linkObjective = 'avoidance';
+    Object.assign(state.inputs, { sensitivityDbm: -85, fadeMarginTargetDb: 15, interferenceThresholdDbm: -90 });
+    state.calculator!.protectionMarginDb = 6;
+    const { render } = setup(view, state);
+    const layout = findElement<{ chart: ReactElement<ComponentProps<typeof SweepChart>>; table: ReactElement<{ headers: string[]; rows: string[][] }> }>(render(), element => 'chart' in element.props)!;
+    const { chart, table } = layout.props;
+    const data = chart.props.data;
+    const references = data.datasets.filter(dataset => Array.isArray(dataset.borderDash) && dataset.borderDash.length);
+    expect(references.map(dataset => [dataset.label, dataset.data[0]])).toEqual([
+      ['Receiver sensitivity', -85], ['Required level', -70], ['Interference threshold', -90], ['Protected limit', -96],
+    ]);
+    for (const dataset of references) {
+      expect(dataset.data).toEqual(data.labels!.map(() => dataset.data[0]));
+    }
+    expect(new Set(references.map(dataset => String(dataset.borderDash))).size).toBe(references.length);
+    expect(new Set(data.datasets.map(dataset => dataset.borderColor)).size).toBe(data.datasets.length);
+    expect(table.props.headers.slice(-4)).toEqual(references.map(dataset => `${dataset.label} (dBm)`));
+    expect(table.props.rows[0].slice(-4)).toEqual(['-85.00', '-70.00', '-90.00', '-96.00']);
+
+    const legendOptions = SweepChart(chart.props).props.options.plugins.legend.labels;
+    const defaultLegendItems = data.datasets.map((dataset, datasetIndex) => ({ text: dataset.label!, datasetIndex }));
+    vi.spyOn(Chart.defaults.plugins.legend.labels, 'generateLabels').mockReturnValue(defaultLegendItems);
+    const legendItems: LegendItem[] = legendOptions.generateLabels({} as Chart);
+    expect(legendItems.map(item => item.text)).toEqual(data.datasets.map(dataset => dataset.label));
+    expect(legendItems.slice(-4).map(item => item.lineDash)).toEqual(references.map(dataset => dataset.borderDash));
+  });
+});
+
+it('keeps the widest interference matrix inside the focusable drawer scroll panel', () => {
+  const state = freshDefaultState();
+  const [tx, rx] = state.map.sensors;
+  const receivers = Array.from({ length: 11 }, (_, index) => ({ ...rx, id: `rx-${index}`, name: `Receiver ${index + 1}` }));
+  state.map.sensors = [tx, ...receivers];
+  state.map.selectedId = tx.id;
+  state.map.useTerrainElevation = false;
+  const pairs = evaluatePairs(state.map, state.inputs, flat);
+  vi.stubGlobal('window', { localStorage: { getItem: () => '"matrix"' } });
+  try {
+    const html = renderToStaticMarkup(<LinkBudgetDrawer state={state} pairs={pairs} assessments={assessAll(state.map, pairs)}
+      groundAt={flat} onEdit={() => undefined} open onToggle={noop} pin={null} onPin={noop} size={null} onResize={noop} />);
+    const panel = html.match(/<div[^>]*id="drawer-panel-matrix"[^>]*>[\s\S]*?<\/table>/)?.[0] ?? '';
+    expect(panel).toMatch(/role="tabpanel"[^>]*class="drawer-matrix-panel"[^>]*tabindex="0"/);
+    expect(panel.match(/scope="col"/g)).toHaveLength(12);
+    expect(panel).toContain('>Receiver 11</th>');
+    const rule = styles.match(/\.drawer-matrix-panel\s*\{([^}]+)\}/)?.[1];
+    expect(rule).toContain('overflow: auto');
+    expect(rule).toContain('max-width: 100%');
+    expect(styles).toMatch(/\.interference-matrix table\s*\{[^}]*width: max-content/);
+  } finally {
     vi.unstubAllGlobals();
   }
 });
