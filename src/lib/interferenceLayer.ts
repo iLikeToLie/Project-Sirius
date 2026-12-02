@@ -3,7 +3,7 @@ import { isolineSegments, type ScalarGrid } from './contours';
 import { resolveAntenna } from './antenna';
 import { buildingsOf } from './buildings';
 import type { GroundAt } from './elevation';
-import { effectiveMarginDb, placementAllowance, placementClass, PLACEMENT, sumDbm, usesAggregate } from './interference';
+import { effectiveMarginDb, fixedReceiverInterference, placementAllowance, placementClass, PLACEMENT, servedPowerRequirement, sumDbm, usesAggregate } from './interference';
 import type { MultiFieldRequest, MultiFieldResult } from './multiField';
 import { groundOf, pairLinkInputs, resolveDesiredTxs, type PairResult } from './sensors';
 import { ZONE, type ZoneResult } from './zones';
@@ -26,8 +26,11 @@ export function interferenceSources(map: MapScenario, shared: LinkInputs, rx: Se
 
 export function placementPlan(map: MapScenario, shared: LinkInputs, tx: Sensor, groundAt: GroundAt, pairs: PairResult[]) {
   const receivers = map.sensors.filter(s => s.role === 'rx');
-  const served = receivers.filter(rx => resolveDesiredTxs(map, rx, groundAt).some(s => s.id === tx.id));
-  const servedIds = new Set(served.map(s => s.id));
+  const served = receivers.filter(rx => resolveDesiredTxs(map, rx, groundAt).some(s => s.id === tx.id)).map(rx => {
+    const { othersDbm, unknown } = fixedReceiverInterference(map, rx, tx.id, pairs);
+    return { rx, requiredDbm: servedPowerRequirement(rx, othersDbm), uncertain: unknown.length > 0 };
+  });
+  const servedIds = new Set(served.map(s => s.rx.id));
   const victims = receivers.filter(rx => !servedIds.has(rx.id)).map(rx => ({ rx,
     limitDbm: placementAllowance(map, rx, tx.id, pairs, effectiveMarginDb(map, rx)),
     thresholdDbm: placementAllowance(map, rx, tx.id, pairs, 0),
@@ -36,7 +39,7 @@ export function placementPlan(map: MapScenario, shared: LinkInputs, tx: Sensor, 
     exclusiveThresholdDbm: placementAllowance(map, rx, tx.id, pairs, 0, true),
   }));
   // Reverse the geometry only: power, gains, channel rejection and losses retain Tx-to-Rx roles.
-  const sources = [...victims.map(v => v.rx), ...served].map(rx => {
+  const sources = [...victims.map(v => v.rx), ...served.map(s => s.rx)].map(rx => {
     const ground = groundOf(rx, groundAt, map.useTerrainElevation);
     return { lat: rx.lat, lon: rx.lon, elevationM: ground === null ? NaN : ground + rx.aglM, ownBuildingM: streetBuildingM(rx, groundAt),
       inputs: pairLinkInputs(map, shared, tx, rx, 1, { pattern: false }).inputs, patterns: { source: resolveAntenna(map, rx), cell: resolveAntenna(map, tx) } };
@@ -51,7 +54,7 @@ export function placementZones(plan: ReturnType<typeof placementPlan>, raster: S
   const classes = new Uint8Array(raster.values.length);
   // One scratch record per path, refilled per node; placementClass only reads them.
   const victims = plan.victims.map(v => ({ ...v, powerDbm: NaN }));
-  const served = plan.served.map(rx => ({ requiredDbm: rx.sensitivityDbm + rx.fadeMarginTargetDb, powerDbm: NaN }));
+  const served = plan.served.map(({ requiredDbm, uncertain }) => ({ requiredDbm, uncertain, powerDbm: NaN }));
   for (let k = 0; k < classes.length; k++) {
     if (!Number.isFinite(raster.values[k])) { classes[k] = PLACEMENT.unknown; continue; }
     for (let i = 0; i < victims.length; i++) victims[i].powerDbm = out.powers[i]?.[k] ?? NaN;

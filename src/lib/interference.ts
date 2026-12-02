@@ -124,7 +124,7 @@ export interface Mitigation {
 
 export const PLACEMENT = { unsafe: 0, marginal: 1, safe: 2, recommended: 3, unknown: 255 } as const;
 interface PlacementVictimPower { powerDbm: number; limitDbm: number; thresholdDbm: number; exclusiveThresholdDbm?: number }
-interface PlacementServedPower { powerDbm: number; requiredDbm: number }
+interface PlacementServedPower { powerDbm: number; requiredDbm: number; uncertain: boolean }
 
 /** Protected-limit and C/I equality are safe; raw interference-threshold equality is flagged. */
 export function placementClass(victims: PlacementVictimPower[], served: PlacementServedPower[]): number {
@@ -132,7 +132,7 @@ export function placementClass(victims: PlacementVictimPower[], served: Placemen
       served.some(s => !Number.isFinite(s.powerDbm) || !Number.isFinite(s.requiredDbm))) return PLACEMENT.unknown;
   if (victims.some(v => v.powerDbm > v.thresholdDbm)) return PLACEMENT.unsafe;
   if (victims.some(v => v.powerDbm > v.limitDbm || v.powerDbm >= (v.exclusiveThresholdDbm ?? Infinity))) return PLACEMENT.marginal;
-  return served.every(s => s.powerDbm >= s.requiredDbm) ? PLACEMENT.recommended : PLACEMENT.safe;
+  return served.every(s => !s.uncertain && s.powerDbm >= s.requiredDbm) ? PLACEMENT.recommended : PLACEMENT.safe;
 }
 
 /** Fixed allowance excluding the moving path. thresholdOnly omits C/I to identify the exclusive raw threshold. */
@@ -283,6 +283,25 @@ export function mitigations(map: MapScenario, assessment: ReceiverAssessment, pa
   return suggestions;
 }
 
+const knownPairPower = (p: PairResult): boolean =>
+  p.elevationKnown && p.result.valid && Number.isFinite(p.result.receivedPowerDbm);
+
+/** Interference at the receiver from fixed, non-intended transmitters. */
+export function fixedReceiverInterference(map: MapScenario, rx: Sensor, txId: string, pairs: PairResult[]) {
+  const powers: number[] = [], unknown: PairResult[] = [];
+  for (const p of pairs) {
+    if (p.rxId !== rx.id || p.txId === txId || p.intended) continue;
+    if (knownPairPower(p)) powers.push(p.result.receivedPowerDbm);
+    else unknown.push(p);
+  }
+  const aggregate = usesAggregate(map, rx);
+  const othersDbm = aggregate ? sumDbm(powers) : powers.reduce((max, power) => Math.max(max, power), -Infinity);
+  return { aggregate, othersDbm, unknown };
+}
+
+export const servedPowerRequirement = (rx: Sensor, othersDbm: number): number =>
+  Math.max(rx.sensitivityDbm + rx.fadeMarginTargetDb, othersDbm + rx.requiredCiDb);
+
 /** Bounds for one transmitter, holding geometry and every other transmitter fixed. */
 export function transmitterPowerRange(map: MapScenario, txId: string, pairs: PairResult[], eirpLimitDbm?: number): TransmitterPowerRange {
   const tx = map.sensors.find(s => s.id === txId && s.role === 'tx');
@@ -290,7 +309,7 @@ export function transmitterPowerRange(map: MapScenario, txId: string, pairs: Pai
   const range: TransmitterPowerRange = { maxDbm: Infinity, receiverMaxDbm: Infinity, limitedBy: null, limitKind: null, minDbm: null, minFor: null, unknownPaths: 0 };
   const unknown = new Set<PairResult>();
   const known = (p: PairResult) => {
-    const valid = p.elevationKnown && p.result.valid && Number.isFinite(p.result.receivedPowerDbm);
+    const valid = knownPairPower(p);
     if (!valid) unknown.add(p);
     return valid;
   };
@@ -298,11 +317,10 @@ export function transmitterPowerRange(map: MapScenario, txId: string, pairs: Pai
     const mine = pairs.filter(p => p.rxId === rx.id);
     const target = mine.find(p => p.txId === txId);
     if (!target || !known(target)) continue;
-    const aggregate = usesAggregate(map, rx);
-    const fixedInterference = mine.filter(p => !p.intended && p.txId !== txId).filter(known).map(p => p.result.receivedPowerDbm);
-    const others = aggregate ? sumDbm(fixedInterference) : fixedInterference.reduce((max, power) => Math.max(max, power), -Infinity);
+    const { aggregate, othersDbm: others, unknown: unknownInterferers } = fixedReceiverInterference(map, rx, txId, mine);
+    for (const p of unknownInterferers) unknown.add(p);
     if (target.intended) {
-      const required = Math.max(rx.sensitivityDbm + rx.fadeMarginTargetDb, others + rx.requiredCiDb);
+      const required = servedPowerRequirement(rx, others);
       const min = tx.powerDbm + required - target.result.receivedPowerDbm;
       if (range.minDbm === null || min > range.minDbm) {
         range.minDbm = min; range.minFor = rx.id;
