@@ -150,7 +150,7 @@ Five simulated users (co-site planner, campus point-to-point engineer, event rad
     Show which pair it came from and when.
   - **Push to workspace** (Standalone): write the editable fields back to the chosen Tx and Rx sensors, after a confirmation that lists each change (old → new). These fields are Tx power, Tx and Rx gain where the antenna model is omni, cable losses, sensitivity, interference threshold, fade target, and frequency as a per-sensor override. Distance is pushed only if the user ticks "move Rx along the bearing" (the existing slant-range edit). Derived losses are never pushed. Disable Push when no pair is chosen.
   - **Sweeps and Placements** follow the Calculator's mode.
-- **Open questions for the user:**
-  1. Default mode for new scenarios and existing files. Recommendation: Standalone for new scenarios, so the Calculator is a plain calculator until you link or pull; keep Linked for files saved by 1.17.0 or earlier, so their behaviour doesn't change.
-  2. Should Pull keep updating while the map changes ("follow")? Recommendation: no. That is what Linked mode is for; Pull is a one-off snapshot.
-  3. Should Push be allowed onto a sensor that uses a directional model? Recommendation: push power, losses and thresholds, and skip the gains with a note.
+- **Decisions (user, 2 Dec 2026):**
+  1. The Calculator starts in **Standalone**, and the last choice is remembered. The mode is a device-local view preference (`usePref`), not a scenario field, so it applies to every file. The standalone inputs themselves are scenario data (schema 11).
+  2. Pull is a one-off snapshot; it does not follow map changes. Linked mode is the live view.
+  3. Push to a sensor on a directional model writes power, losses and thresholds, and skips the gains with a note.
