@@ -10,6 +10,8 @@ import type { GroundAt } from './lib/elevation';
 import { offsetLatLon } from './lib/geo';
 import { calculateLink, formatNumber } from './lib/rf';
 import { calculatorDetails } from './lib/calculatorExtras';
+import { CalculatorAnalysisPanel } from './components/calculator/CalculatorAnalysisPanel';
+import { RejectionMaskEditor } from './components/RejectionMaskEditor';
 import { LimitsSection } from './components/calculator/CalculatorInputs';
 import { SolveTarget } from './components/calculator/CalculatorAnalysis';
 import { assessAll } from './lib/interference';
@@ -461,6 +463,54 @@ describe('scenario-wide EIRP limit', () => {
     const candidate = calculateLink({ ...updatedLink.inputs, transmitPowerDbm: power! }, 'avoidance');
     expect(candidate.receivedPowerDbm).toBeLessThan(target);
     if (enabled) expect(power).toBeCloseTo(link.inputs.transmitPowerDbm - 10, 10);
+  });
+});
+
+describe('copied clearance and mask help', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const copy = async (tree: ReactNode) => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await findElement<ComponentProps<'button'>>(tree, element => element.type === 'button' && element.props.children === 'Copy link budget')!.props.onClick!({} as never);
+    return writeText.mock.calls[0][0];
+  };
+
+  it('copies a computed path clearance and omits it after the pair changes', async () => {
+    vi.stubGlobal('window', { setTimeout: noop, clearTimeout: noop });
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    const other = { ...tx, id: 'other', ...offsetLatLon(tx, 500, 0) };
+    state.map.sensors.push(other);
+    state.map.useTerrainElevation = false;
+    const profileSource = { groundAt: flat, useTerrainElevation: false, ensureBox: noop };
+    const forTx = (txId: string) => activeLinkDetails(state, flat, { txId, rxId: rx.id, scope: 'pair' });
+    let link = forTx(tx.id);
+    const tree = renderWithState(() => CalculatorView({ state, link, profileSource, result: calculateLink(link.inputs, 'desired'), objective: 'desired', setObjective: noop, setState: noop, setInput: noop, editInput: noop }));
+    const tab = (id: 'clearance' | 'budget') => findElement<ComponentProps<typeof CalculatorAnalysisPanel>>(tree(), element => element.type === CalculatorAnalysisPanel)!.props.onTabChange(id);
+    expect(await copy(tree())).not.toContain('Clearance (60% F1)');
+    tab('clearance');
+    expect(await copy(tree())).toMatch(/Clearance \(60% F1\): (Pass|Fail)/);
+    tab('budget');
+    expect(await copy(tree())).toContain('Clearance (60% F1)');
+    link = forTx(other.id);
+    expect(link.pair?.tx.id).toBe(other.id);
+    expect(await copy(tree())).not.toContain('Clearance (60% F1)');
+  });
+
+  it('labels manual clearance as assumed obstruction in an unlinked budget', async () => {
+    const state = freshDefaultState();
+    state.map.sensors = [];
+    const link = activeLinkDetails(state, flat);
+    const tree = renderWithState(() => CalculatorView({ state, link, result: calculateLink(link.inputs, 'desired'), objective: 'desired', setObjective: noop, setState: noop, setInput: noop, editInput: noop }));
+    const budget = await copy(tree());
+    expect(budget).toMatch(/Clearance \(60% F1\): Fail[^\n]+assumed obstruction/);
+    expect(budget).not.toMatch(/(?:Tx|Rx) position/);
+  });
+
+  it('defines channel-centre offset and the overlap and first-step rules', () => {
+    const html = renderToStaticMarkup(<RejectionMaskEditor mask={[{ offsetMhz: 20, rejectionDb: 30 }]} onChange={noop} />);
+    expect(html).toContain('Offset = absolute separation between the Tx and Rx channel centres (MHz). Overlapping channels use in-band overlap instead; below the first offset, the first rejection applies.');
   });
 });
 

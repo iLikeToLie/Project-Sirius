@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatFrequency, FREQUENCY_SLIDER_MAX, frequencyFromSlider, parseFrequency, sliderFromFrequency } from '../../lib/viewport';
 import type { CalculatorSettings, LinkInputs, MapScenario } from '../../types';
+import { formatNumber } from '../../lib/rf';
 import { CommitField, NumberField, Toggle } from '../ui';
 
 // Labels sit where the logarithmic slider puts each frequency (1 GHz is at 60 %, not the middle).
@@ -49,10 +50,18 @@ function FrequencyControl({ frequencyGhz, onChange }: { frequencyGhz: number; on
   );
 }
 
+export function SharedLossChip({ lossDb, onOpen }: { lossDb: number; onOpen?: () => void }) {
+  if (lossDb === 0) return null;
+  const label = `Shared manual losses: ${formatNumber(lossDb, 1)} dB`;
+  return onOpen
+    ? <button type="button" className="shared-loss-chip" title="Open Link settings" onClick={onOpen}>{label}</button>
+    : <span className="shared-loss-chip">{label} (set in Link settings)</span>;
+}
+
 /** Scenario defaults, shared path losses and interference models. */
 export function LinkSettingsCard({ inputs, onChange, map, setMap, settings, updateSettings }: { settings: CalculatorSettings; updateSettings: (patch: Partial<CalculatorSettings>) => void; inputs: LinkInputs; onChange: <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => void; map: MapScenario; setMap: (update: (map: MapScenario) => MapScenario) => void }) {
   return (
-    <section className="map-card link-settings-card" aria-label="Link settings">
+    <section className="map-card link-settings-card" id="link-settings" tabIndex={-1} aria-label="Link settings">
       <h3>Link settings</h3>
       <FrequencyControl frequencyGhz={inputs.frequencyGhz} onChange={(ghz) => onChange('frequencyGhz', ghz)} />
       <div className="loss-rows">

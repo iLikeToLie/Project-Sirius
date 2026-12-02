@@ -15,6 +15,23 @@ const detailsFor = (state = freshDefaultState(), groundAt: Parameters<typeof act
 };
 
 describe('Calculator readouts', () => {
+  it('copies the EIRP limit and headroom plus both antenna positions for a linked budget', () => {
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    Object.assign(tx, { lat: 1.2345678, lon: 103.8765432, aglM: 12.5, mount: 'roof' });
+    Object.assign(rx, { lat: 1.3456789, lon: 103.7654321, aglM: 3, mount: 'street' });
+    const copy = () => {
+      const { link, result, details } = detailsFor(state);
+      return formatLinkBudget(link.inputs, result, details, state.linkObjective, 'test');
+    };
+    expect(copy()).toContain('EIRP limit: Off');
+    expect(copy()).toContain('Tx position: 1.234568, 103.876543 (12.50 m AGL, roof mount)');
+    expect(copy()).toContain('Rx position: 1.345679, 103.765432 (3.00 m AGL, street mount)');
+    const { details } = detailsFor(state);
+    state.calculator = { ...DEFAULT_CALCULATOR, eirpLimitEnabled: true, eirpLimitDbm: details.eirp.dbm + 5 };
+    expect(copy()).toContain(`EIRP limit: ${(details.eirp.dbm + 5).toFixed(2)} dBm, headroom 5.00 dB`);
+  });
+
   it('preserves the Version 3 default budget with channel settings disabled or neutral', () => {
     const state = freshDefaultState();
     state.map.sensors = [];

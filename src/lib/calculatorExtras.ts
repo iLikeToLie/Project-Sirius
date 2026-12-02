@@ -47,6 +47,7 @@ export function calculatorDetails(state: Pick<AppState, 'calculator' | 'map'>, l
     ['Rx pattern loss', link.pattern.rxDb],
   );
   return {
+    pair,
     pairName: `${inputs.txId || 'Tx'} → ${inputs.rxId || 'Rx'}`,
     elevationKnown, losses, protectionMarginDb, thresholdDbm, protectedLimitDbm, bandwidthMhz, noiseFigureDb,
     propagationModel: pair && state.map.propagationModel === 'terrain' ? 'Terrain diffraction' : 'Free space',
@@ -58,6 +59,7 @@ export function calculatorDetails(state: Pick<AppState, 'calculator' | 'map'>, l
     txPower: powerUnits(inputs.transmitPowerDbm),
     rxPower: powerUnits(result.receivedPowerDbm),
     eirp,
+    eirpLimitDbm: settings.eirpLimitEnabled ? settings.eirpLimitDbm : null,
     eirpHeadroomDb: settings.eirpLimitEnabled ? settings.eirpLimitDbm - eirp.dbm : null,
   };
 }
@@ -67,20 +69,28 @@ export function formatLinearPower(value: number) {
   return value < 0.001 ? value.toExponential(3) : String(Number(value.toPrecision(5)));
 }
 
-export function formatLinkBudget(inputs: LinkInputs, result: LinkResult, details: ReturnType<typeof calculatorDetails>, objective: LinkObjective, version: string): string {
+export type ClearanceResult = NonNullable<ReturnType<typeof fresnelClearance>> & { fromTxM?: number };
+
+export function formatLinkBudget(inputs: LinkInputs, result: LinkResult, details: ReturnType<typeof calculatorDetails>, objective: LinkObjective, version: string, clearance?: ClearanceResult | null): string {
   const value = (number: number, unit: string, digits = 2) => Number.isFinite(number) ? `${formatNumber(number, digits)} ${unit}` : 'Unavailable';
   const power = ({ dbm, mw, w }: ReturnType<typeof powerUnits>) => Number.isFinite(dbm)
     ? `${value(dbm, 'dBm')} (${formatLinearPower(mw)} mW, ${formatLinearPower(w)} W)`
     : 'Unavailable';
+  const position = (sensor: Sensor) =>
+    `${formatNumber(sensor.lat, 6)}, ${formatNumber(sensor.lon, 6)} (${value(sensor.aglM, 'm')} AGL, ${sensor.mount} mount)`;
+  const { pair, eirpLimitDbm, eirpHeadroomDb } = details;
   return [
     `Scenario: ${inputs.scenarioName || 'Untitled scenario'}`,
     `Pair: ${details.pairName}`,
+    ...(pair ? [`Tx position: ${position(pair.tx)}`, `Rx position: ${position(pair.rx)}`] : []),
     `Objective: ${objective === 'desired' ? 'Desired communication' : 'Interference avoidance'}`,
     `Frequency: ${value(inputs.frequencyGhz, 'GHz')}`,
     `Wavelength: ${value(result.wavelengthM, 'm', 4)}`,
     `Distance: ${value(inputs.distanceM, 'm')}`,
+    ...(clearance ? [`Clearance (60% F1): ${clearance.passes ? 'Pass' : 'Fail'} (${formatNumber(clearance.clearancePercent)}% of F1${pair ? '' : ', assumed obstruction'})`] : []),
     `Tx power: ${power(details.txPower)}`,
     `Boresight EIRP: ${power(details.eirp)}`,
+    `EIRP limit: ${eirpLimitDbm === null || eirpHeadroomDb === null ? 'Off' : `${value(eirpLimitDbm, 'dBm')}, headroom ${value(eirpHeadroomDb, 'dB')}`}`,
     `Tx gain: ${value(inputs.txGainDbi, 'dBi')}`,
     `Rx gain: ${value(inputs.rxGainDbi, 'dBi')}`,
     ...details.losses.map(([label, loss]) => `${label}: ${value(loss, 'dB')}`),

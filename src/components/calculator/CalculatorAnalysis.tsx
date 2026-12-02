@@ -3,7 +3,7 @@ import { DEFAULT_CALCULATOR } from '../../data/defaults';
 import type { AppState, LinkObjective } from '../../types';
 import { activeLinkDetails, applyInputEdit, type LinkState } from '../../lib/activeLink';
 import { flatGround } from '../../lib/buildings';
-import { bearingScanLimitM, budgetSteps, calculatorTargetDbm, fresnelClearance, inputSensitivity, limitingClearance, pathDataIssue, solveCalculatorTarget, verifyBearingDistance, type calculatorDetails } from '../../lib/calculatorExtras';
+import { bearingScanLimitM, budgetSteps, calculatorTargetDbm, fresnelClearance, inputSensitivity, limitingClearance, pathDataIssue, solveCalculatorTarget, verifyBearingDistance, type calculatorDetails, type ClearanceResult } from '../../lib/calculatorExtras';
 import { ELEVATION_ZOOM, type GroundAt } from '../../lib/elevation';
 import { toLatLon, toLocalM, type LatLon } from '../../lib/geo';
 import { calculateLink, formatNumber, type LinkResult } from '../../lib/rf';
@@ -246,7 +246,8 @@ export function BudgetTable({ link, result, details, objective }: Omit<Props, 'e
   </>;
 }
 
-function ClearanceReadout({ clearance, fromTxM }: { clearance: NonNullable<ReturnType<typeof fresnelClearance>>; fromTxM?: number }) {
+function ClearanceReadout({ clearance }: { clearance: ClearanceResult }) {
+  const { fromTxM } = clearance;
   return <div className="metric-grid clearance-grid">
     <ReadoutTile label="60% clearance rule" value={clearance.passes ? 'Pass' : 'Fail'} unit="" tone={clearance.passes ? 'good' : 'danger'} />
     <ReadoutTile label="Clearance as % of F1" value={formatNumber(clearance.clearancePercent)} unit="%" />
@@ -255,10 +256,9 @@ function ClearanceReadout({ clearance, fromTxM }: { clearance: NonNullable<Retur
   </div>;
 }
 
-function LinkedProfile({ pair, frequencyGhz, source }: { pair: NonNullable<Props['link']['pair']>; frequencyGhz: number; source: ProfileSource }) {
+function LinkedProfile({ pair, frequencyGhz, source, sampler, clearance }: { pair: NonNullable<Props['link']['pair']>; frequencyGhz: number; source: ProfileSource; sampler: GroundAt; clearance: ClearanceResult | null }) {
   const { tx, rx } = pair;
-  const { groundAt, useTerrainElevation, ensureBox } = source;
-  const sampler = useMemo(() => useTerrainElevation ? groundAt : flatGround(groundAt), [groundAt, useTerrainElevation]);
+  const { useTerrainElevation, ensureBox } = source;
   useEffect(() => {
     if (useTerrainElevation) ensureBox(
       { lat: Math.min(tx.lat, rx.lat), lon: Math.min(tx.lon, rx.lon) },
@@ -266,27 +266,51 @@ function LinkedProfile({ pair, frequencyGhz, source }: { pair: NonNullable<Props
       ELEVATION_ZOOM,
     );
   }, [tx.lat, tx.lon, rx.lat, rx.lon, ensureBox, useTerrainElevation]);
-  const clearance = useMemo(() => limitingClearance(tx, rx, sampler, frequencyGhz), [tx, rx, sampler, frequencyGhz]);
   if (!Number.isFinite(frequencyGhz) || frequencyGhz <= 0) return <p>Path profile unavailable. Enter a positive frequency.</p>;
   return <>
-    {clearance ? <ClearanceReadout clearance={clearance} fromTxM={clearance.fromTxM} /> : <p>Limiting clearance unavailable. An interior elevation sample is needed.</p>}
+    {clearance ? <ClearanceReadout clearance={clearance} /> : <p>Limiting clearance unavailable. An interior elevation sample is needed.</p>}
     <Suspense fallback={<p>Loading path profile…</p>}>
       <PathProfileChart tx={tx} rx={rx} groundAt={sampler} frequencyGhz={frequencyGhz} />
     </Suspense>
   </>;
 }
 
-export function FresnelSection({ link, result, profileSource, active }: Pick<Props, 'link' | 'result'> & { profileSource?: ProfileSource; active: boolean }) {
+export function useClearance(link: Props['link'], result: LinkResult, profileSource: ProfileSource | undefined, active: boolean) {
   const [obstructionM, setObstructionM] = useState<number>();
   const [heightM, setHeightM] = useState(0);
+  const [lastPairKey, setLastPairKey] = useState<string | null>(null);
   const { inputs, pair } = link;
+  const tx = pair?.tx;
+  const rx = pair?.rx;
+  const pairKey = tx && rx ? JSON.stringify([tx.id, rx.id]) : null;
+  useEffect(() => {
+    setLastPairKey(previous => active || previous === pairKey ? pairKey : null);
+  }, [active, pairKey]);
+
+  const { groundAt, useTerrainElevation } = profileSource ?? {};
+  const sampler = useMemo(() => groundAt && (useTerrainElevation ? groundAt : flatGround(groundAt)), [groundAt, useTerrainElevation]);
+  const frequencyGhz = inputs.frequencyGhz;
+  const includeProfile = active || pairKey === lastPairKey;
+  const profileClearance = useMemo(() =>
+    tx && rx && sampler && includeProfile && Number.isFinite(frequencyGhz) && frequencyGhz > 0
+      ? limitingClearance(tx, rx, sampler, frequencyGhz)
+      : null,
+  [tx, rx, sampler, includeProfile, frequencyGhz]);
+  const fromTxM = obstructionM ?? inputs.distanceM / 2;
+  const clearance = pair ? profileClearance : fresnelClearance(inputs.distanceM, fromTxM, heightM, result.wavelengthM);
+  return { clearance, sampler, fromTxM, heightM, setObstructionM, setHeightM };
+}
+
+export function FresnelSection({ link, profileSource, active, data }: Pick<Props, 'link'> & { profileSource?: ProfileSource; active: boolean; data: ReturnType<typeof useClearance> }) {
+  const { inputs, pair } = link;
+  const { clearance, sampler, fromTxM, heightM, setObstructionM, setHeightM } = data;
   if (pair) {
     if (!active) return null;
-    return profileSource ? <LinkedProfile pair={pair} frequencyGhz={inputs.frequencyGhz} source={profileSource} /> : <p>Path profile unavailable.</p>;
+    return profileSource && sampler
+      ? <LinkedProfile pair={pair} frequencyGhz={inputs.frequencyGhz} source={profileSource} sampler={sampler} clearance={clearance} />
+      : <p>Path profile unavailable.</p>;
   }
 
-  const fromTxM = obstructionM ?? inputs.distanceM / 2;
-  const clearance = fresnelClearance(inputs.distanceM, fromTxM, heightM, result.wavelengthM);
   return <>
     {clearance ? <ClearanceReadout clearance={clearance} /> : <p>Clearance unavailable. Use a valid link and an obstruction between Tx and Rx.</p>}
     <div className="form-grid two">

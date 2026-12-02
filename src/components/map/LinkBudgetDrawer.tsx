@@ -4,12 +4,13 @@ import { activePair, linkedObjective, linkedStatus, type LinkPin } from '../../l
 import { buildingsOf, flatGround } from '../../lib/buildings';
 import type { GroundAt } from '../../lib/elevation';
 import { calculateLink, formatNumber } from '../../lib/rf';
-import { groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, separationM, type PairResult } from '../../lib/sensors';
+import { groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, separationM, sharedManualLossDb, type PairResult } from '../../lib/sensors';
 import { rankInterferers, type ReceiverAssessment } from '../../lib/interference';
 import type { AppState, LinkInputs } from '../../types';
 import { CommitField, Metric, NumberField, StatusBadge, statusTone } from '../ui';
 import { PathProfileChart } from './PathProfileChart';
 import { RxMeterStack } from './RxMeterStack';
+import { SharedLossChip } from './LinkSettingsCard';
 import { InterferenceMatrix } from './InterferenceMatrix';
 import type { PairPatternLoss } from '../../lib/antenna';
 import { oneOf, usePref } from '../usePref';
@@ -42,7 +43,8 @@ function drawerLimits(drawer: HTMLElement | null) {
 }
 
 /** The Calculator's inputs, results and Rx meter for the active link, writing back through `onEdit`. */
-export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, assessments, groundAt, onEdit, open, onToggle, pin, onPin, size, onResize }: {
+export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, assessments, groundAt, onEdit, open, onToggle, pin, onPin, size, onResize, onOpenLinkSettings }: {
+  onOpenLinkSettings?: () => void;
   state: AppState;
   pairs: PairResult[];
   assessments: Map<string, ReceiverAssessment>;
@@ -194,6 +196,7 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
               </label>
             )}
             <div className="form-grid three">{text('scenarioName')}{text('txId')}{text('rxId')}</div>
+            <SharedLossChip lossDb={sharedManualLossDb(state.inputs)} onOpen={onOpenLinkSettings} />
             <div className="form-grid four">
               <NumberField label="Transmit power" unit="dBm" value={inputs.transmitPowerDbm} onChange={num('transmitPowerDbm')} />
               <NumberField label="Operating frequency" unit="GHz" min={0.000001} value={inputs.frequencyGhz} onChange={num('frequencyGhz')} />

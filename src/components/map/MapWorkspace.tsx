@@ -10,7 +10,7 @@ import { sampleGrid, type ScalarGrid } from '../../lib/contours';
 import type { GroundAt } from '../../lib/elevation';
 import { type LatLon, SG_REFERENCE, offsetLatLon, toLatLon, toLocalM } from '../../lib/geo';
 import { applyAimTracking, effectiveGainDbi, maxTxPowerForEirp, patternKey, resolveAntenna, trackMap } from '../../lib/antenna';
-import { addSensor, changeRole, createSensor, evaluatePairs, effectiveObjective, groundOf, pairLinkInputs, receiverSummary, removeSensor } from '../../lib/sensors';
+import { addSensor, changeRole, createSensor, evaluatePairs, effectiveObjective, groundOf, pairLinkInputs, receiverSummary, removeSensor, sharedManualLossDb } from '../../lib/sensors';
 import { assessAll, pairVerdict, usesAggregate, worstAssessedLink } from '../../lib/interference';
 import { interferenceSources, interferenceZones, placementPlan, placementZones, referenceReceiver, streetBuildingM } from '../../lib/interferenceLayer';
 import { multiFieldKey } from '../../lib/multiField';
@@ -150,6 +150,7 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
 
   useEffect(() => {
     if (!showSettings) return;
+    document.getElementById('link-settings')?.focus();
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowSettings(false); };
     document.addEventListener('keydown', close);
     return () => document.removeEventListener('keydown', close);
@@ -157,6 +158,11 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
 
   useEffect(() => { if (map.useTerrainElevation) elevation.ensure(sensors); }, [sensors, map.useTerrainElevation, elevation.ensure]);
 
+  const openLinkSettings = () => {
+    if (drawerSize === 'max') setDrawerSize(null);
+    if (showSettings) document.getElementById('link-settings')?.focus();
+    setShowSettings(true);
+  };
   const setMap = (update: (current: MapScenario) => MapScenario) => setState((current) => ({ ...current, map: trackMap(update(current.map)) }));
   const updateSensor = (id: string, patch: Partial<Sensor>) => setMap((m) => ({ ...m, sensors: m.sensors.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
   const select = (id: string) => setMap((m) => ({ ...m, selectedId: id }));
@@ -455,13 +461,13 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
         {refining && <span className="refining" role="status">Refining coverage…</span>}
       </div>
 
-      <CoverageLegend objective={objective} showAll={showAll} onShowAll={setShowAll} terrain={terrain} range={zones?.range} coverageStyle={coverageStyle} onCoverageStyle={setCoverageStyle} coverageLayer={coverageLayer} onCoverageLayer={setCoverageLayer} referenceName={referenceRx?.name} aggregate={referenceRx ? usesAggregate(liveMap, referenceRx) : false} placementName={selected?.role === 'tx' ? selected.name : undefined} eirpOverageDb={eirpOverageDb} victimNames={placement?.victims.map(v => v.rx.name)} servedNames={placement?.served.map(s => s.rx.name)} />
+      <CoverageLegend objective={objective} showAll={showAll} onShowAll={setShowAll} terrain={terrain} range={zones?.range} coverageStyle={coverageStyle} onCoverageStyle={setCoverageStyle} coverageLayer={coverageLayer} onCoverageLayer={setCoverageLayer} referenceName={referenceRx?.name} aggregate={referenceRx ? usesAggregate(liveMap, referenceRx) : false} placementName={selected?.role === 'tx' ? selected.name : undefined} eirpOverageDb={eirpOverageDb} sharedLossDb={sharedManualLossDb(state.inputs)} onOpenLinkSettings={openLinkSettings} victimNames={placement?.victims.map(v => v.rx.name)} servedNames={placement?.served.map(s => s.rx.name)} />
       <SensorListCard
         sensors={sensors} pairs={pairs} assessments={assessments} selectedId={map.selectedId} onSelect={select} onAdd={addAtCentre}
         onRemove={(id) => setMap((m) => ({ ...m, sensors: removeSensor(m.sensors, id), selectedId: m.selectedId === id ? null : m.selectedId, zonesForRxId: m.zonesForRxId === id ? 'auto' : m.zonesForRxId }))}
       />
 
-      <LinkBudgetDrawer state={drawerState} pairs={pairs} assessments={assessments} groundAt={groundAt} onEdit={drawerEdit} open={drawerOpen} onToggle={setDrawerOpen} pin={pin} onPin={drawerPin} size={drawerSize} onResize={setDrawerSize} />
+      <LinkBudgetDrawer state={drawerState} pairs={pairs} assessments={assessments} groundAt={groundAt} onEdit={drawerEdit} open={drawerOpen} onToggle={setDrawerOpen} pin={pin} onPin={drawerPin} size={drawerSize} onResize={setDrawerSize} onOpenLinkSettings={openLinkSettings} />
 
       {showSettings && <LinkSettingsCard inputs={state.inputs} onChange={setShared} map={map} setMap={setMap} settings={settings} updateSettings={updateSettings} />}
 

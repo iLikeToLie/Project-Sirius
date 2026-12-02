@@ -5,14 +5,12 @@ import { mitigations, pairVerdict, transmitterPowerRange, type ReceiverAssessmen
 import { effectiveObjective, groundOf, type PairResult, receiverSummary, resolveDesiredTxs, toggleDesired } from '../../lib/sensors';
 import { bearingDeg, effectiveGainDbi, findModel, normAzimuth, OMNI_MODEL_ID, resolveAntenna } from '../../lib/antenna';
 import { BUILDING_KIND_LABEL, buildingsOf } from '../../lib/buildings';
+import { SG_BOUNDS } from '../../lib/geo';
 import type { GroundAt } from '../../lib/elevation';
 import type { MapScenario, Sensor, SensorRole } from '../../types';
 import { CommitField, StatusBadge } from '../ui';
 import { SensorChannel } from './SensorChannel';
 import { DEFAULT_RECEIVER_NOISE_FIGURE_DB, noiseFloorDbm } from '../../lib/isolation';
-
-/** OneMap coverage (Global Constraints bounds). */
-export const SG_BOUNDS = { minLon: 103.596, minLat: 1.1443, maxLon: 104.4309, maxLat: 1.4835 };
 
 const formatDistance = (m: number) => !Number.isFinite(m) ? '—' : m >= 1000 ? `${formatNumber(m / 1000, 2)} km` : `${formatNumber(m, 1)} m`;
 

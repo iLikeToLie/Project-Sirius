@@ -132,6 +132,10 @@ export function resolveDesiredTxs(scenario: MapScenario, rx: Sensor, groundAt: G
   return best ? [best] : [];
 }
 
+export function sharedManualLossDb(inputs: LinkInputs): number {
+  return inputs.polarizationLossDb + inputs.obstructionLossDb + inputs.otherLossDb;
+}
+
 export function pairInputs(map: Pick<MapScenario, 'antennaModels'>, shared: LinkInputs, tx: Sensor, rx: Sensor, distanceM: number): LinkInputs {
   return {
     ...shared,

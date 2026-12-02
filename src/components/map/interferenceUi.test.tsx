@@ -54,6 +54,20 @@ describe('interference workspace display', () => {
     for (const text of ['Cross-polar discrimination (XPD)', '15 dB', 'cluttered urban', 'per-sensor mismatch is added on top']) expect(html).toContain(text);
   });
 
+  it('shows the live shared manual losses in the drawer and hides a zero total', () => {
+    const custom = freshDefaultState();
+    custom.map.useTerrainElevation = false;
+    const render = () => {
+      const paths = evaluatePairs(custom.map, custom.inputs, () => 0);
+      return renderToStaticMarkup(<LinkBudgetDrawer state={custom} pairs={paths} assessments={assessAll(custom.map, paths)} groundAt={() => 0} open onToggle={noop} onEdit={noop} pin={null} onPin={noop} size={null} onResize={noop} />);
+    };
+    expect(render()).toContain('Shared manual losses: 4.0 dB');
+    custom.inputs.otherLossDb = 1.5;
+    expect(render()).toContain('Shared manual losses: 5.0 dB');
+    Object.assign(custom.inputs, { polarizationLossDb: 0, obstructionLossDb: 0, otherLossDb: 0 });
+    expect(render()).not.toContain('Shared manual losses');
+  });
+
   it('reports the per-sensor mismatch separately while keeping shared loss editable in the drawer', () => {
     const custom = freshDefaultState();
     custom.map.useTerrainElevation = false;
@@ -135,12 +149,13 @@ describe('interference workspace display', () => {
     for (const text of ['Protection margin', 'Avoidance receivers only', 'All receivers', 'Off']) expect(html).toContain(text);
   });
 
-  it('shows power and distance fixes below a receiver violation', () => {
+  it('shows the three highest-priority fixes below a receiver violation', () => {
     const results = pairs.map(p => ({ ...p, result: { ...p.result, receivedPowerDbm: -67 } }));
     const html = renderToStaticMarkup(<SelectedSensorCard defaultFrequencyGhz={state.inputs.frequencyGhz} sensor={rx} map={state.map} pairs={results} assessments={assessAll(state.map, results)} groundAt={() => 0} zoneInfo={null} onChange={noop} onRoleChange={noop} onZonesFor={noop} />);
     expect(html).toContain('aria-label="Fix suggestions"');
     expect(html).toContain(`Reduce ${state.map.sensors[0].name} power by 1.00 dB`);
-    expect(html).toContain('separation from');
+    expect(html).toMatch(/Reduce .*? power by .*?<\/li><li>Set .*? centre frequency .*?<\/li><li>Switch .*? polarization/);
+    expect(html).not.toContain('separation from');
   });
 
   it('offers a C/I fix even when interference is below the threshold', () => {

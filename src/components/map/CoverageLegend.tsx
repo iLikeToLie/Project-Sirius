@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { LinkObjective } from '../../types';
 import { formatNumber } from '../../lib/rf';
+import { SharedLossChip } from './LinkSettingsCard';
 import { signalColour } from '../../lib/signalColour';
 
 export type CoverageStyle = 'gradient' | 'bands';
@@ -26,7 +27,7 @@ const SHOW_ALL_TIP = [
   'Untick to see only the active objective.',
 ].join('\n');
 
-export function CoverageLegend({ objective, showAll, onShowAll, terrain, range, coverageStyle, onCoverageStyle, coverageLayer, onCoverageLayer, referenceName, aggregate, placementName, eirpOverageDb, victimNames = [], servedNames = [] }: { objective: LinkObjective; showAll: boolean; onShowAll: (show: boolean) => void; terrain: boolean; range?: { lo: number; hi: number }; coverageStyle: CoverageStyle; onCoverageStyle: (style: CoverageStyle) => void; coverageLayer: CoverageLayer; onCoverageLayer: (layer: CoverageLayer) => void; referenceName?: string; aggregate?: boolean; placementName?: string; eirpOverageDb?: number; victimNames?: string[]; servedNames?: string[] }) {
+export function CoverageLegend({ objective, showAll, onShowAll, terrain, range, coverageStyle, onCoverageStyle, coverageLayer, onCoverageLayer, referenceName, aggregate, placementName, eirpOverageDb, sharedLossDb = 0, onOpenLinkSettings, victimNames = [], servedNames = [] }: { objective: LinkObjective; showAll: boolean; onShowAll: (show: boolean) => void; terrain: boolean; range?: { lo: number; hi: number }; coverageStyle: CoverageStyle; onCoverageStyle: (style: CoverageStyle) => void; coverageLayer: CoverageLayer; onCoverageLayer: (layer: CoverageLayer) => void; referenceName?: string; aggregate?: boolean; placementName?: string; eirpOverageDb?: number; sharedLossDb?: number; onOpenLinkSettings?: () => void; victimNames?: string[]; servedNames?: string[] }) {
   const ref = useRef<HTMLElement | null>(null);
   // Publish the legend's height so the sensor list above it can shrink to stay clear of it.
   useEffect(() => {
@@ -46,6 +47,7 @@ export function CoverageLegend({ objective, showAll, onShowAll, terrain, range, 
       {(['range', 'interference', 'placement'] as const).map(layer => <button key={layer} type="button" className={coverageLayer === layer ? 'active' : ''} aria-label={layer === 'range' ? 'Range' : layer === 'interference' ? 'Interference' : 'Placement'} aria-pressed={coverageLayer === layer} disabled={layer === 'placement' && !placementName} title={layer === 'placement' && !placementName ? 'Select a transmitter to show safe placement' : LAYER_TIPS[layer]} onClick={() => onCoverageLayer(layer)}>{layer === 'range' ? 'Range' : layer === 'interference' ? 'Interference' : 'Placement'}</button>)}
     </div>
     <div className="legend-head"><b>{placement ? placementName ? `Placement for ${placementName}` : 'Select a transmitter to show safe placement' : total ? referenceName ? `Total interference at ${referenceName}'s settings (${aggregate ? 'aggregate' : 'worst single'})` : 'Add a receiver to show total interference' : terrain ? 'Terrain coverage' : 'Free-space zones'}</b>{!total && !placement && <span>{objective === 'desired' ? 'Desired' : 'Avoidance'}</span>}</div>
+    {total && <SharedLossChip lossDb={sharedLossDb} onOpen={onOpenLinkSettings} />}
     {placement && <>
       <span className="legend-swatches"><i className="swatch swatch-acceptable" /> Recommended <i className="swatch swatch-safe" /> Safe <i className="swatch swatch-weak" /> Marginal <i className="swatch swatch-interference" /> Unsafe <i className="swatch" style={{ background: 'repeating-linear-gradient(45deg, #999 0 2px, transparent 2px 6px)' }} /> Unknown</span>
       {placementName && eirpOverageDb !== undefined && eirpOverageDb > 0 &&

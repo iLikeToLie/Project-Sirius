@@ -176,6 +176,17 @@ describe('interference fix suggestions', () => {
     expect(suggestions.find(s => s.kind === 'polarization')).toBeDefined();
   });
 
+  it('orders channel change, polarization and separation after the power fix', () => {
+    expect(suggest([pair('a', -60)]).map(s => s.kind)).toEqual(['power', 'frequency', 'polarization', 'distance']);
+  });
+
+  it('explains when free-space separation would exceed the map extent', () => {
+    const atLimit = pair('a', -48);
+    expect(suggest([{ ...atLimit, distanceM: 9000 }]).find(s => s.kind === 'distance')?.text).toContain('separation from');
+    expect(suggest([{ ...atLimit, distanceM: 12_000 }]).at(-1)?.text)
+      .toBe('Separation alone is not practical (it would need about 120 km).');
+  });
+
   it.each([
     ['V', 'H'], ['H', 'V'], ['RHCP', 'LHCP'], ['LHCP', 'RHCP'],
   ] as const)('suggests switching matched %s antennas to %s at the XPD boundary', (polarization, orthogonal) => {

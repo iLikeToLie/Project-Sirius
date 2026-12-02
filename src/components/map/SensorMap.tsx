@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import maplibregl, { type GeoJSONSource, type ImageSource, type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { ELEVATION_TILE_URL } from '../../lib/elevation';
-import { type LatLon, SG_REFERENCE } from '../../lib/geo';
+import { type LatLon, SG_BOUNDS, SG_REFERENCE } from '../../lib/geo';
 import { signalColour } from '../../lib/signalColour';
 import { PLACEMENT } from '../../lib/interference';
 import { ZONE, type ZoneResult } from '../../lib/zones';
@@ -14,7 +14,6 @@ import { SignalOverlay } from './SignalOverlay';
 import { showBuildings } from './buildingLayer';
 import { placeLabels } from './markerLabels';
 import type { LinkObjective } from '../../types';
-import { SG_BOUNDS } from './SelectedSensorCard';
 
 export const ONEMAP_TILE_URL = 'https://www.onemap.gov.sg/maps/tiles/Grey/{z}/{x}/{y}.png';
 const ONEMAP_ATTRIBUTION = '©OneMap Singapore ODL v1.0';

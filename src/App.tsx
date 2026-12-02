@@ -6,10 +6,10 @@ import {
 } from 'lucide-react';
 import { DEFAULT_CALCULATOR, freshDefaultState } from './data/defaults';
 import { calculateLink, calculatePlacements, distanceSweep, formatNumber, gainSweep } from './lib/rf';
-import { ActivePathNotice, requestPath, type ProfileSource } from './components/calculator/CalculatorAnalysis';
+import { ActivePathNotice, requestPath, useClearance, type ProfileSource } from './components/calculator/CalculatorAnalysis';
 import { CalculatorChannel } from './components/calculator/CalculatorChannel';
 import { LimitsSection, ReceiverSection } from './components/calculator/CalculatorInputs';
-import { CalculatorAnalysisPanel } from './components/calculator/CalculatorAnalysisPanel';
+import { CalculatorAnalysisPanel, useCalculatorAnalysisTab } from './components/calculator/CalculatorAnalysisPanel';
 import { calculatorDetails, formatLinearPower, formatLinkBudget } from './lib/calculatorExtras';
 import { normalizeState, validateImport } from './lib/state';
 import { CommitField, NumberField, ReadoutTile, StatusBadge, statusTone } from './components/ui';
@@ -241,6 +241,8 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   const eirpLimitStatus = !settings.eirpLimitEnabled ? undefined
     : headroom === null || !Number.isFinite(headroom) ? 'Unavailable'
     : headroom < 0 ? 'Over limit' : headroom > 0 ? 'Under limit' : 'At limit';
+  const [analysisTab, setAnalysisTab] = useCalculatorAnalysisTab();
+  const clearance = useClearance(link, result, profileSource, analysisTab === 'clearance');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (copyStatus !== 'copied') return;
@@ -251,7 +253,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   const copyBudget = async () => {
     setCopyStatus('copying');
     try {
-      await navigator.clipboard.writeText(formatLinkBudget(link.inputs, result, details, objective, pkg.version));
+      await navigator.clipboard.writeText(formatLinkBudget(link.inputs, result, details, objective, pkg.version, clearance.clearance));
       setCopyStatus('copied');
     } catch {
       setCopyStatus('failed');
@@ -311,7 +313,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
         </div>
       </aside>
     </div>
-    <CalculatorAnalysisPanel link={link} editInput={editInput} profileSource={profileSource} result={result} details={details} objective={objective} eirpLimitStatus={eirpLimitStatus} solveState={state} applyThreshold={value => editInput('interferenceThresholdDbm', value)} />
+    <CalculatorAnalysisPanel activeTab={analysisTab} onTabChange={setAnalysisTab} clearance={clearance} link={link} editInput={editInput} profileSource={profileSource} result={result} details={details} objective={objective} eirpLimitStatus={eirpLimitStatus} solveState={state} applyThreshold={value => editInput('interferenceThresholdDbm', value)} />
   </>);
 }
 

@@ -7,12 +7,16 @@ import { oneOf, usePref } from '../usePref';
 import { BudgetTable, FresnelSection, SensitivityTable, SolveTarget } from './CalculatorAnalysis';
 
 type Props = Omit<ComponentProps<typeof SolveTarget>, 'open'> & {
+  activeTab: AnalysisTab;
+  onTabChange: (tab: AnalysisTab) => void;
+  clearance: ComponentProps<typeof FresnelSection>['data'];
   eirpLimitStatus?: string;
   applyThreshold: (value: number) => string | undefined;
 };
 
-const validTab = oneOf('budget', 'solve', 'clearance', 'sensitivity', 'power');
-const tabs: { id: 'budget' | 'solve' | 'clearance' | 'sensitivity' | 'power'; label: string }[] = [
+type AnalysisTab = 'budget' | 'solve' | 'clearance' | 'sensitivity' | 'power';
+const validTab = oneOf<AnalysisTab>('budget', 'solve', 'clearance', 'sensitivity', 'power');
+const tabs: { id: AnalysisTab; label: string }[] = [
   { id: 'budget', label: 'Budget' },
   { id: 'solve', label: 'Solve' },
   { id: 'clearance', label: 'Clearance' },
@@ -74,8 +78,11 @@ function PowerAndNoise({ details, eirpLimitStatus, applyThreshold }: Pick<Props,
   </>;
 }
 
-export function CalculatorAnalysisPanel({ eirpLimitStatus, applyThreshold, ...props }: Props) {
-  const [active, setActive] = usePref('calculator-analysis-tab', 'budget', validTab);
+export function useCalculatorAnalysisTab() {
+  return usePref<AnalysisTab>('calculator-analysis-tab', 'budget', validTab);
+}
+
+export function CalculatorAnalysisPanel({ activeTab: active, onTabChange, clearance, eirpLimitStatus, applyThreshold, ...props }: Props) {
   const { link, result, details, profileSource } = props;
   return <section className="panel analysis-panel" aria-labelledby="calculator-analysis-heading">
     <div className="panel-heading"><div>
@@ -84,7 +91,7 @@ export function CalculatorAnalysisPanel({ eirpLimitStatus, applyThreshold, ...pr
         ? `How ${formatNumber(result.receivedPowerDbm, 2)} dBm is reached`
         : 'Link budget'}</h2>
     </div></div>
-    <Tabs label="Calculator analysis" tabs={tabs} active={active} onChange={setActive} idPrefix={idPrefix} />
+    <Tabs label="Calculator analysis" tabs={tabs} active={active} onChange={onTabChange} idPrefix={idPrefix} />
     <TabPanel idPrefix={idPrefix} id="budget" active={active === 'budget'}>
       <div className="analysis-content">
         <BudgetTable {...props} />
@@ -100,7 +107,7 @@ export function CalculatorAnalysisPanel({ eirpLimitStatus, applyThreshold, ...pr
     </TabPanel>
     <TabPanel idPrefix={idPrefix} id="clearance" active={active === 'clearance'}>
       <div className="analysis-content">
-        <FresnelSection link={link} result={result} profileSource={profileSource} active={active === 'clearance'} />
+        <FresnelSection link={link} data={clearance} profileSource={profileSource} active={active === 'clearance'} />
       </div>
     </TabPanel>
     <TabPanel idPrefix={idPrefix} id="sensitivity" active={active === 'sensitivity'}>

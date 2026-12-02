@@ -9,6 +9,15 @@ it('offers layer selection and interference bands with the reference receiver an
   expect(html).toMatch(/disabled[^>]*>Placement/);
 });
 
+it('shows nonzero shared manual losses only in the Interference legend', () => {
+  const render = (coverageLayer: 'interference' | 'range', sharedLossDb: number) => renderToStaticMarkup(
+    <CoverageLegend objective="avoidance" showAll={false} onShowAll={() => {}} terrain={false} coverageStyle="bands" onCoverageStyle={() => {}} coverageLayer={coverageLayer} onCoverageLayer={() => {}} sharedLossDb={sharedLossDb} onOpenLinkSettings={() => {}} />,
+  );
+  expect(render('interference', 5.25)).toMatch(/<button[^>]*>Shared manual losses: 5.3 dB<\/button>/);
+  expect(render('interference', 0)).not.toContain('Shared manual losses');
+  expect(render('range', 4)).not.toContain('Shared manual losses');
+});
+
 it('enables Placement for a selected transmitter and explains categories, membership and reciprocity', () => {
   const html = renderToStaticMarkup(<CoverageLegend objective="avoidance" showAll={false} onShowAll={() => {}} terrain={true} coverageStyle="gradient" onCoverageStyle={() => {}} coverageLayer="placement" onCoverageLayer={() => {}} placementName="T1" victimNames={['R2']} servedNames={['R1']} />);
   for (const label of ['Placement for T1', 'Victims: R2', 'Served: R1', 'Recommended', 'Safe', 'Marginal', 'Unsafe', 'Unknown', 'reciprocal', 'approximation']) expect(html).toContain(label);

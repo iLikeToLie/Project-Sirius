@@ -3,6 +3,9 @@ export interface LatLon { lat: number; lon: number }
 /** Central Singapore. Positions are converted to metres on a tangent plane here. */
 export const SG_REFERENCE: LatLon = { lat: 1.3521, lon: 103.8198 };
 
+/** OneMap coverage (Global Constraints bounds). */
+export const SG_BOUNDS = { minLon: 103.596, minLat: 1.1443, maxLon: 104.4309, maxLat: 1.4835 };
+
 const EARTH_RADIUS_M = 6_371_008.8;
 const RAD = Math.PI / 180;
 

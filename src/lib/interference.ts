@@ -1,5 +1,6 @@
 import type { MapScenario, ScreeningStatus, Sensor } from '../types';
 import { effectiveObjective, receiverSummary, worstLink, type PairResult } from './sensors';
+import { SG_BOUNDS, toLocalM } from './geo';
 import { formatNumber } from './rf';
 import { bearingDeg, effectiveGainDbi, maxTxPowerForEirp, normAzimuth, patternLossDb, resolveAntenna } from './antenna';
 
@@ -197,6 +198,9 @@ function rotateSuggestion(map: MapScenario, tx: Sensor, rx: Sensor, pairs: PairR
   return null;
 }
 
+const mapDiagonal = toLocalM({ lat: SG_BOUNDS.maxLat, lon: SG_BOUNDS.maxLon }, { lat: SG_BOUNDS.minLat, lon: SG_BOUNDS.minLon });
+const MAP_DIAGONAL_M = Math.hypot(mapDiagonal.xM, mapDiagonal.yM);
+
 /** Receiver-local advice, holding all other powers and settings fixed. No confident advice from incomplete paths. */
 export function mitigations(map: MapScenario, assessment: ReceiverAssessment, pairs: PairResult[]): Mitigation[] {
   const rx = map.sensors.find(s => s.id === assessment.rxId && s.role === 'rx');
@@ -248,21 +252,6 @@ export function mitigations(map: MapScenario, assessment: ReceiverAssessment, pa
     });
   }
   const path = relevant.find(p => p.txId === tx.id && !p.intended);
-  const newDistance = path ? path.distanceM * 10 ** (reduction / 20) : NaN;
-  if (path && path.distanceM > 0 && Number.isFinite(newDistance)) {
-    const estimate = map.propagationModel === 'terrain';
-    suggestions.push({
-      kind: 'distance', txId: tx.id, deltaDb: reduction, estimate,
-      text: `Increase ${tx.name} to ${rx.name} separation from ${formatNumber(path.distanceM, 2)} m to ${formatNumber(Math.ceil(newDistance * 100) / 100, 2)} m${estimate ? ' (free-space estimate; terrain may differ)' : ''}.${note}`,
-    });
-  }
-  if (tx.polarization === rx.polarization && reduction <= map.crossPolarDiscriminationDb) {
-    const orthogonal = { V: 'H', H: 'V', RHCP: 'LHCP', LHCP: 'RHCP' } as const;
-    suggestions.push({
-      kind: 'polarization', txId: tx.id, deltaDb: reduction, estimate: false,
-      text: `Switch ${tx.name} polarization from ${tx.polarization} to ${orthogonal[tx.polarization]} for ${rx.name}'s ${reason}.${note}`,
-    });
-  }
   // Pair power already includes the current rejection. The replacement must supply
   // that isolation plus the additional reduction, rather than counting it twice.
   if (path) {
@@ -279,6 +268,23 @@ export function mitigations(map: MapScenario, assessment: ReceiverAssessment, pa
         text: `Set ${tx.name} centre frequency at least ${formatNumber(Math.ceil(offsetMhz * 100) / 100, 2)} MHz above ${rx.name}'s centre frequency for its ${reason}${estimate ? ' (isolation estimate; terrain may differ)' : ''}.${note}`,
       });
     }
+  }
+  if (tx.polarization === rx.polarization && reduction <= map.crossPolarDiscriminationDb) {
+    const orthogonal = { V: 'H', H: 'V', RHCP: 'LHCP', LHCP: 'RHCP' } as const;
+    suggestions.push({
+      kind: 'polarization', txId: tx.id, deltaDb: reduction, estimate: false,
+      text: `Switch ${tx.name} polarization from ${tx.polarization} to ${orthogonal[tx.polarization]} for ${rx.name}'s ${reason}.${note}`,
+    });
+  }
+  const newDistance = path ? path.distanceM * 10 ** (reduction / 20) : NaN;
+  if (path && path.distanceM > 0 && Number.isFinite(newDistance)) {
+    const estimate = map.propagationModel === 'terrain';
+    suggestions.push({
+      kind: 'distance', txId: tx.id, deltaDb: reduction, estimate,
+      text: newDistance > MAP_DIAGONAL_M
+        ? `Separation alone is not practical (it would need about ${formatNumber(newDistance / 1000, 0)} km).${note}`
+        : `Increase ${tx.name} to ${rx.name} separation from ${formatNumber(path.distanceM, 2)} m to ${formatNumber(Math.ceil(newDistance * 100) / 100, 2)} m${estimate ? ' (free-space estimate; terrain may differ)' : ''}.${note}`,
+    });
   }
   return suggestions;
 }
