@@ -44,7 +44,7 @@ const flat: GroundAt = () => 0;
 const noop = () => undefined;
 const renderCalculator = (state: AppState, groundAt = flat) => {
   const link = activeLinkDetails(state, groundAt);
-  return renderToStaticMarkup(<CalculatorView state={state} link={link} result={calculateLink(link.inputs, state.linkObjective)} setState={noop} setInput={noop} editInput={noop} />);
+  return renderToStaticMarkup(<CalculatorView state={state} link={link} result={calculateLink(link.inputs, state.linkObjective)} objective={state.linkObjective} setObjective={noop} setState={noop} setInput={noop} editInput={noop} />);
 };
 
 function findElement<P>(tree: ReactNode, matches: (element: ReactElement<P>) => boolean): ReactElement<P> | undefined {
@@ -360,7 +360,7 @@ describe('numeric input commits', () => {
     };
     const distance = renderInput(() => {
       const link = activeLinkDetails(state, flat);
-      const calculator = CalculatorView({ state, link, result: calculateLink(link.inputs), setState: noop, setInput: noop, editInput });
+      const calculator = CalculatorView({ state, link, result: calculateLink(link.inputs), objective: state.linkObjective, setObjective: noop, setState: noop, setInput: noop, editInput });
       return CommitField(commitField(calculator, 'Tx-to-Rx 3D separation'));
     });
     distance.focus();
@@ -392,7 +392,8 @@ describe('numeric input commits', () => {
   });
 });
 
-describe('avoidance link budget', () => {
+describe('workspace link budget', () => {
+  afterEach(() => vi.unstubAllGlobals());
   const setup = () => {
     const state = freshDefaultState();
     const [tx, rx] = state.map.sensors;
@@ -421,6 +422,132 @@ describe('avoidance link budget', () => {
     const html = renderToStaticMarkup(<Probe />);
     return { html, selector: selector!, onPin };
   };
+
+  const calculatorApp = (state: AppState, pin?: LinkPin) => {
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'friis-rf-planner-v3-state' ? JSON.stringify(state) : null });
+    let tree: ReactNode;
+    function Probe() { tree = App(); return null; }
+    const render = renderWithState(() => { renderToStaticMarkup(<Probe />); return tree; }, false);
+    const navigate = (label: string) => findElement<ComponentProps<'button'>>(render(),
+      element => element.type === 'button' && element.props['aria-label'] === label)!.props.onClick!({} as never);
+    const workspace = () => {
+      navigate('Link workspace');
+      return findElement<ComponentProps<typeof MapWorkspace>>(render(), element => 'setPin' in element.props)!.props;
+    };
+    if (pin) { workspace().setPin(pin); navigate('Calculator'); }
+    const calculator = () => findElement<ComponentProps<typeof CalculatorView>>(render(), element => element.type === CalculatorView)!;
+    return {
+      render,
+      calculator,
+      workspace,
+      navigate,
+      html: () => renderToStaticMarkup(calculator()),
+      choose: (label: string) => {
+        const props = calculator().props;
+        let button: ComponentProps<'button'> | undefined;
+        function Controls() {
+          const controls = CalculatorView(props);
+          button = findElement<ComponentProps<'button'>>(controls, element => element.type === 'button' &&
+            Children.toArray(element.props.children).some(child => typeof child === 'string' && child.trim() === label))?.props;
+          return null;
+        }
+        renderToStaticMarkup(<Controls />);
+        button!.onClick!({} as never);
+      },
+    };
+  };
+
+  const objectiveBadge = (html: string) => html.match(/<span>Objective<\/span>(<span class="status [^>]+>[^<]+<\/span>)/)?.[1];
+
+  it('uses the workspace verdict and protected limit for a matrix-pinned interferer', async () => {
+    const { state, near, far, rx } = setup();
+    state.map.useTerrainElevation = false;
+    rx.objective = 'desired';
+    rx.desiredTxIds = [near.id];
+    const pin: LinkPin = { rxId: rx.id, txId: far.id, scope: 'pair' };
+    const app = calculatorApp(state, pin);
+    const html = app.html();
+    const badge = '<span class="status status-possible-interference">Possible interference</span>';
+    expect(renderDrawer(state, flat, pin).html).toContain(badge);
+    expect(objectiveBadge(html)).toBe(badge);
+    expect(html).toContain('Receives −105.02 dBm; protected limit −110.00 dBm. 4.98 dB over the limit.');
+    expect(html).toContain('RX-B treats this Tx as an interferer. Changing it edits RX-B.');
+    expect(html).toContain('class="meter-marker threshold-marker"');
+    expect(html).toContain('<p>Protected limit -110.00 dBm</p>');
+
+    const writeText = vi.fn();
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const props = app.calculator().props;
+    let copy: ComponentProps<'button'>['onClick'];
+    function Copy() {
+      copy = findElement<ComponentProps<'button'>>(CalculatorView(props),
+        element => element.type === 'button' && element.props.children === 'Copy link budget')!.props.onClick;
+      return null;
+    }
+    renderToStaticMarkup(<Copy />);
+    await copy!({} as never);
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Objective: Interference avoidance'));
+
+    app.navigate('Placements');
+    const placement = renderToStaticMarkup(app.render());
+    expect(placement).toContain('<b>interference avoidance</b>');
+    expect(placement).toMatch(/<td><span class="status status-(below-interference-threshold|possible-interference)">/);
+  });
+
+  it('shows the fade target and the same C/I-aware verdict as the drawer for a desired pair', () => {
+    const { state, near, far, rx } = setup();
+    state.map.useTerrainElevation = false;
+    state.linkObjective = 'avoidance';
+    Object.assign(rx, { objective: 'desired', desiredTxIds: [far.id], sensitivityDbm: -85, fadeMarginTargetDb: 15, requiredCiDb: 10 });
+    far.powerDbm += 35;
+    near.powerDbm += 40;
+    const html = calculatorApp(state).html();
+    const summary = 'Receives −70.02 dBm; needs −70.00 dBm (sensitivity −85.00 + 15.00 dB fade target). Short by 0.02 dB.';
+    const badge = '<span class="status status-interfered-link">Interfered link</span>';
+    expect(renderDrawer(state, flat, null).html).toContain(badge);
+    expect(objectiveBadge(html)).toBe(badge);
+    expect(html).toContain('Target 15.00 dB');
+    expect(html).toContain('RX-B judges this link as desired. Changing it edits RX-B.');
+    expect(html.indexOf(summary)).toBeGreaterThan(-1);
+    expect(html.indexOf(summary)).toBeLessThan(html.indexOf('MODEL INPUTS'));
+    expect(html.indexOf(badge, html.indexOf(summary))).toBeLessThan(html.indexOf('MODEL INPUTS'));
+    const resultsRail = html.slice(html.indexOf('<aside class="results-column">'));
+    expect(resultsRail.indexOf(summary)).toBeGreaterThan(-1);
+    expect(resultsRail.indexOf(summary)).toBeLessThan(resultsRail.indexOf('verdict-rows'));
+  });
+
+  it.each(['intended', 'avoidance', 'auto', 'explicit'] as const)('writes the toggle through for a linked %s receiver and keeps the shown pair', mode => {
+    const { state, near, far, rx } = setup();
+    state.map.useTerrainElevation = false;
+    rx.objective = mode === 'avoidance' ? 'avoidance' : 'default';
+    rx.desiredTxIds = mode === 'auto' ? 'auto' : [mode === 'intended' ? far.id : near.id];
+    const pin: LinkPin = { rxId: rx.id, txId: far.id, scope: 'pair' };
+    if (mode === 'intended') near.powerDbm += 40;
+    const app = calculatorApp(state, mode === 'intended' ? undefined : pin);
+    app.choose(mode === 'intended' ? 'Interference avoidance' : 'Desired communication');
+    expect(app.calculator().props.link.pair?.tx.id).toBe(far.id);
+    const workspace = app.workspace();
+    const changed = workspace.state.map.sensors.find(sensor => sensor.id === rx.id);
+    expect(changed?.objective).toBe(mode === 'intended' ? 'avoidance' : mode === 'avoidance' ? 'desired' : 'default');
+    expect(changed?.desiredTxIds).toEqual(mode === 'intended' || mode === 'avoidance' ? [far.id] : [near.id, far.id]);
+    expect(workspace.state.linkObjective).toBe(state.linkObjective);
+    expect(workspace.pin).toEqual(pin);
+  });
+
+  it('keeps the unlinked toggle manual when the scenario has no receiver', () => {
+    const { state, near } = setup();
+    state.map.sensors = [near];
+    const app = calculatorApp(state);
+    app.choose('Interference avoidance');
+    expect(app.calculator().props.state.linkObjective).toBe('avoidance');
+    expect(app.calculator().props.state.map.sensors).toHaveLength(1);
+    expect(app.html()).not.toContain('From the Link workspace');
+  });
+
+  it('describes received power as provisional if elevation data is missing', () => {
+    const { state } = setup();
+    expect(calculatorApp(state).html()).toContain('Received power is provisional: elevation data missing.');
+  });
 
   it('shows RX-B’s strongest path in the Calculator and drawer, orders unknowns last, and pins an interferer', () => {
     const { state, near, far, rx, groundAt } = setup();
@@ -645,7 +772,7 @@ it('marks received power as provisional while the active building path is pendin
   const render = () => {
     const link = activeLinkDetails(state, groundAt);
     return renderToStaticMarkup(<CalculatorView state={state} link={link} result={calculateLink(link.inputs)}
-      profileSource={profileSource} setState={noop} setInput={noop} editInput={noop} />);
+      profileSource={profileSource} objective={state.linkObjective} setObjective={noop} setState={noop} setInput={noop} editInput={noop} />);
   };
   expect(render()).toContain('Path data loading - results may change');
   ready = true;

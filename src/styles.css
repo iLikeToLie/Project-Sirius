@@ -1175,6 +1175,15 @@ tbody tr:hover { background: var(--surface-elevated); }
   grid-template-columns: minmax(0, 1fr);
 }
 .results-column > * { grid-column: 1; }
+.objective-selector .linked-objective-note { grid-column: 1 / -1; margin: 0; }
+.objective-summary { margin: 0; color: var(--body); font-size: 13px; line-height: 1.5; }
+.compact-objective-result { display: none; }
+@media (max-width: 1100px) {
+  .compact-objective-result { display: block; padding: 12px; }
+  .compact-objective-result .status { margin-top: 6px; }
+  .wide-objective-summary, .verdict-rows .objective-verdict { display: none; }
+  .verdict-rows .objective-verdict + div { border-top: 0; }
+}
 @media (min-width: 1101px) {
   .results-column {
     position: sticky;

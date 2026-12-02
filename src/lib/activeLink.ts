@@ -1,17 +1,26 @@
 import { frequencyRejectionDb, polarizationMismatchDb } from './isolation';
-import type { CalculatorSettings, LinkInputs, MapScenario, Sensor } from '../types';
+import type { CalculatorSettings, LinkInputs, LinkObjective, MapScenario, ScreeningStatus, Sensor } from '../types';
 import { buildingsOf } from './buildings';
 import type { GroundAt } from './elevation';
 import { toLatLon, toLocalM } from './geo';
-import { rankInterferers } from './interference';
+import { pairVerdict, rankInterferers, type ReceiverAssessment } from './interference';
 import { solveTxAlongBearing } from './linkGeometry';
 import { applyAimTracking, findModel, OMNI_MODEL_ID, ZERO_PATTERN_LOSS } from './antenna';
-import { evaluatePairs, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
+import { effectiveObjective, evaluatePairs, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
 
 /** The part of the app state the active link reads and writes. */
 export interface LinkState { inputs: LinkInputs; map: MapScenario }
 
 type Pair = { tx: Sensor; rx: Sensor };
+
+export function linkedObjective(map: MapScenario, rx: Sensor, displayedPair: PairResult | undefined): LinkObjective {
+  return displayedPair?.intended === false ? 'avoidance' : effectiveObjective(map, rx);
+}
+
+export function linkedStatus(pair: Pair, displayedPair: PairResult | undefined, assessment: ReceiverAssessment, objective: LinkObjective, fallback: ScreeningStatus): ScreeningStatus {
+  if (objective === 'avoidance') return displayedPair ? pairVerdict(displayedPair, pair.rx, assessment.marginDb) : 'Invalid input';
+  return assessment.links.find(link => link.txId === pair.tx.id)?.status ?? fallback;
+}
 
 /** Keep a transmitter active across edits. Pair scope includes interferers. */
 export interface LinkPin { rxId: string; txId: string; scope?: 'pair' }

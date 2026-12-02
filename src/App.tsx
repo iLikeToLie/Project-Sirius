@@ -6,15 +6,17 @@ import {
 } from 'lucide-react';
 import { DEFAULT_CALCULATOR, freshDefaultState } from './data/defaults';
 import { calculateLink, calculatePlacements, distanceSweep, formatNumber, gainSweep } from './lib/rf';
-import { ActivePathNotice, type ProfileSource } from './components/calculator/CalculatorAnalysis';
+import { ActivePathNotice, requestPath, type ProfileSource } from './components/calculator/CalculatorAnalysis';
 import { CalculatorChannel } from './components/calculator/CalculatorChannel';
 import { LimitsSection, ReceiverSection } from './components/calculator/CalculatorInputs';
 import { CalculatorAnalysisPanel } from './components/calculator/CalculatorAnalysisPanel';
 import { calculatorDetails, formatLinearPower, formatLinkBudget } from './lib/calculatorExtras';
 import { normalizeState, validateImport } from './lib/state';
 import { CommitField, NumberField, ReadoutTile, StatusBadge, statusTone } from './components/ui';
-import { activeLinkDetails, activePair, applyInputEdit, pinForEdit, type LinkPin } from './lib/activeLink';
-import { resolveDesiredTxs } from './lib/sensors';
+import { activeLinkDetails, applyInputEdit, linkedObjective, linkedStatus, pinForEdit, type LinkPin } from './lib/activeLink';
+import { trackMap } from './lib/antenna';
+import { assessReceiver } from './lib/interference';
+import { effectiveObjective, evaluatePairs, resolveDesiredTxs } from './lib/sensors';
 import { debouncedSave } from './lib/debouncedSave';
 import { useBuildingTiles } from './components/map/useBuildingTiles';
 import { buildingsActive, sensorPaths, withBuildings } from './lib/buildings';
@@ -75,10 +77,33 @@ function App() {
     if (rx?.role !== 'rx' || !candidates.some(s => s.id === pin.txId)) setPin(null);
   }, [pin, state.map, groundAt]);
   const calculator = view === 'calculator' || view === 'distance' || view === 'gain' ? state.calculator : undefined;
-  const link = useMemo(() => activeLinkDetails({ inputs: state.inputs, map: state.map, calculator }, groundAt, pin),
-    [state.inputs, state.map, calculator, groundAt, pin]);
+  const readsObjective = view === 'calculator' || view === 'placement';
+  const linkMap = useMemo(() => readsObjective ? trackMap(state.map) : state.map, [readsObjective, state.map]);
+  const link = useMemo(() => activeLinkDetails({ inputs: state.inputs, map: linkMap, calculator }, groundAt, pin),
+    [state.inputs, linkMap, calculator, groundAt, pin]);
   const viewState = useMemo(() => ({ ...state, inputs: link.inputs }), [state, link.inputs]);
-  const result = useMemo(() => calculateLink(viewState.inputs, state.linkObjective), [viewState.inputs, state.linkObjective]);
+  const pair = link.pair;
+  const rx = pair?.rx;
+  const txId = pair?.tx.id;
+  const rxPairs = useMemo(() => readsObjective && rx ? evaluatePairs({
+    ...linkMap, sensors: linkMap.sensors.filter(sensor => sensor.role === 'tx' || sensor.id === rx.id),
+  }, state.inputs, groundAt) : [], [readsObjective, rx, linkMap, state.inputs, groundAt]);
+  const displayedPair = rxPairs.find(path => path.txId === txId);
+  const objective = readsObjective && rx ? linkedObjective(linkMap, rx, displayedPair) : state.linkObjective;
+  const result = useMemo(() => {
+    const calculated = displayedPair?.result ?? calculateLink(link.inputs, objective);
+    if (view !== 'calculator' || !pair) return calculated;
+    const assessment = assessReceiver(linkMap, pair.rx, rxPairs);
+    return { ...calculated, status: linkedStatus(pair, displayedPair, assessment, objective, calculated.status) };
+  }, [view, pair, linkMap, rxPairs, displayedPair, link.inputs, objective]);
+
+  // Desired-link C/I also needs the terrain along the other transmitters' paths.
+  useEffect(() => {
+    if (view !== 'calculator' || objective !== 'desired' || !rx || !linkMap.useTerrainElevation || linkMap.propagationModel !== 'terrain') return;
+    for (const tx of linkMap.sensors) {
+      if (tx.role === 'tx' && tx.id !== txId) requestPath(tx, rx, { useTerrainElevation: true, ensureBox: elevation.ensureBox });
+    }
+  }, [view, objective, txId, rx, linkMap, elevation.ensureBox]);
 
   useLayoutEffect(() => {
     const onVisibilityChange = () => { if (document.visibilityState === 'hidden') scenarioSave.flush(); };
@@ -93,8 +118,7 @@ function App() {
   useLayoutEffect(() => { scenarioSave.schedule(state); }, [scenarioSave, state]);
 
   const editInput = <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]): string | undefined => {
-    const shown = activePair(state.map, groundAt, state.inputs, pin);
-    const held = pinForEdit(state.map, groundAt, shown, key === 'distanceM' ? 'pair' : pin?.scope);
+    const held = pinForEdit(linkMap, groundAt, pair, key === 'distanceM' ? 'pair' : pin?.scope);
     const edited = applyInputEdit(state, key, value, groundAt, held);
     if (!edited.ok) return edited.reason;
     setPin(held);
@@ -102,6 +126,21 @@ function App() {
     return undefined;
   };
   const setInput = <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => { editInput(key, value); };
+  const setObjective = (next: LinkObjective) => {
+    if (next === objective) return;
+    if (!pair) {
+      setState(current => ({ ...current, linkObjective: next }));
+      return;
+    }
+    setPin(pinForEdit(linkMap, groundAt, pair, 'pair'));
+    setState(current => ({ ...current, map: { ...current.map, sensors: current.map.sensors.map(rx => {
+      if (rx.id !== pair.rx.id || rx.role !== 'rx') return rx;
+      if (next === 'avoidance') return { ...rx, objective: next };
+      if (effectiveObjective(current.map, rx) === 'avoidance') return { ...rx, objective: next, desiredTxIds: [pair.tx.id] };
+      const desired = resolveDesiredTxs(current.map, rx, groundAt).map(tx => tx.id);
+      return { ...rx, desiredTxIds: [...new Set([...desired, pair.tx.id])] };
+    }) } }));
+  };
 
   const downloadJson = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -162,12 +201,12 @@ function App() {
         </header>
 
         <div className="content">
-          {view === 'calculator' && <CalculatorView state={state} setState={setState} setInput={setInput} editInput={editInput} result={result} link={link} profileSource={{ groundAt, useTerrainElevation: state.map.useTerrainElevation, ensureBox: elevation.ensureBox, ensureBuildings: withBuildingsOn ? buildings.ensurePaths : undefined }} />}
+          {view === 'calculator' && <CalculatorView state={state} setState={setState} setInput={setInput} editInput={editInput} result={result} link={link} objective={objective} setObjective={setObjective} profileSource={{ groundAt, useTerrainElevation: state.map.useTerrainElevation, ensureBox: elevation.ensureBox, ensureBuildings: withBuildingsOn ? buildings.ensurePaths : undefined }} />}
           {view === 'workspace' && <Suspense fallback={<p className="muted">Loading map…</p>}><MapWorkspace state={state} setState={setState} elevation={elevation} buildings={buildings} pin={pin} setPin={setPin} onOpenAntennas={() => setView('antennas')} /></Suspense>}
           {view === 'antennas' && <Suspense fallback={<p className="muted">Loading antennas…</p>}><AntennasTab map={state.map} setMap={(update) => setState((current) => ({ ...current, map: update(current.map) }))} onOpenWorkspace={() => setView('workspace')} /></Suspense>}
           {view === 'distance' && <DistanceView state={viewState} setState={setState} />}
           {view === 'gain' && <GainView state={viewState} setState={setState} />}
-          {view === 'placement' && <PlacementView state={viewState} setState={setState} />}
+          {view === 'placement' && <PlacementView state={viewState} setState={setState} objective={objective} />}
           {view === 'guide' && <GuideView />}
         </div>
       </main>
@@ -175,12 +214,28 @@ function App() {
   );
 }
 
-export function CalculatorView({ state, setState, setInput, editInput, result, link, profileSource }: { profileSource?: ProfileSource; link: ReturnType<typeof activeLinkDetails>; state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>>; setInput: <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => void; editInput: <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => string | undefined; result: ReturnType<typeof calculateLink> }) {
-  const { elevationKnown, manualOtherLossDb, derivedOtherLossDb, txGainNote, rxGainNote } = link;
+function receivedPowerSummary({ inputs, elevationKnown }: ReturnType<typeof activeLinkDetails>, result: ReturnType<typeof calculateLink>, objective: LinkObjective, protectedLimitDbm: number) {
+  if (!elevationKnown) return 'Received power is provisional: elevation data missing.';
+  if (!Number.isFinite(result.receivedPowerDbm)) return 'Received power is unavailable. Check the model inputs.';
+  const number = (value: number) => formatNumber(value).replace('-', '−');
+  const received = `Receives ${number(result.receivedPowerDbm)} dBm`;
+  if (objective === 'avoidance') {
+    const headroom = protectedLimitDbm - result.receivedPowerDbm;
+    const comparison = headroom === 0 ? 'At the limit.' : `${number(Math.abs(headroom))} dB ${headroom > 0 ? 'below' : 'over'} the limit.`;
+    return `${received}; protected limit ${number(protectedLimitDbm)} dBm. ${comparison}`;
+  }
+  const target = inputs.sensitivityDbm + inputs.fadeMarginTargetDb;
+  const headroom = result.linkMarginDb - inputs.fadeMarginTargetDb;
+  const comparison = headroom === 0 ? 'Meets the target.' : `${headroom > 0 ? 'Clears it' : 'Short'} by ${number(Math.abs(headroom))} dB.`;
+  return `${received}; needs ${number(target)} dBm (sensitivity ${number(inputs.sensitivityDbm)} + ${number(inputs.fadeMarginTargetDb)} dB fade target). ${comparison}`;
+}
+
+export function CalculatorView({ state, setState, setInput, editInput, result, link, objective, setObjective, profileSource }: { profileSource?: ProfileSource; link: ReturnType<typeof activeLinkDetails>; state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>>; setInput: <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => void; editInput: <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => string | undefined; result: ReturnType<typeof calculateLink>; objective: LinkObjective; setObjective: (objective: LinkObjective) => void }) {
+  const { elevationKnown, manualOtherLossDb, derivedOtherLossDb, txGainNote, rxGainNote, pair } = link;
   const details = calculatorDetails(state, link, result);
+  const summary = receivedPowerSummary(link, result, objective, details.protectedLimitDbm);
   const lossSource = link.pair ? 'the map link' : 'channel and polarization settings';
   const derivedLossNote = Number.isFinite(derivedOtherLossDb) ? derivedOtherLossDb > 0 ? `+ ${formatNumber(derivedOtherLossDb)} dB derived from ${lossSource}` : undefined : 'Derived loss unavailable';
-  const setObjective = (linkObjective: LinkObjective) => setState((current) => ({ ...current, linkObjective }));
   const settings = state.calculator ?? DEFAULT_CALCULATOR;
   const headroom = details.eirpHeadroomDb;
   const eirpLimitStatus = !settings.eirpLimitEnabled ? undefined
@@ -196,7 +251,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   const copyBudget = async () => {
     setCopyStatus('copying');
     try {
-      await navigator.clipboard.writeText(formatLinkBudget(link.inputs, result, details, state.linkObjective, pkg.version));
+      await navigator.clipboard.writeText(formatLinkBudget(link.inputs, result, details, objective, pkg.version));
       setCopyStatus('copied');
     } catch {
       setCopyStatus('failed');
@@ -211,15 +266,17 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   };
   return (<>
     <div className="calculator-layout">
-      <LinkSchematic state={{ ...state, inputs: link.inputs }} result={result} protectedLimitDbm={details.protectedLimitDbm} />
+      <LinkSchematic inputs={link.inputs} objective={objective} result={result} protectedLimitDbm={details.protectedLimitDbm} />
+      <div className="panel compact-objective-result"><p className="objective-summary">{summary}</p><StatusBadge status={result.status} /></div>
       <section className="panel inputs-panel">
         <div className="panel-heading"><div><p className="eyebrow">MODEL INPUTS</p><h2>{link.inputs.scenarioName || 'Untitled scenario'}</h2></div><StatusBadge status={result.status} /></div>
         <div className="objective-selector">
-          <div><span>Link objective</span><p>{state.linkObjective === 'desired' ? 'Tx and Rx should communicate. Received power above sensitivity with the required fade margin is desirable.' : 'Tx and Rx should remain isolated. Received power below the interference threshold is desirable.'}</p></div>
+          <div><span>Link objective</span><p>{objective === 'desired' ? 'Tx and Rx should communicate. Received power above sensitivity with the required fade margin is desirable.' : 'Tx and Rx should remain isolated. Received power below the interference threshold is desirable.'}</p></div>
           <div className="objective-toggle" role="group" aria-label="Link objective">
-            <button className={state.linkObjective === 'desired' ? 'active' : ''} onClick={() => setObjective('desired')}><Signal size={16} /> Desired communication</button>
-            <button className={state.linkObjective === 'avoidance' ? 'active' : ''} onClick={() => setObjective('avoidance')}><Antenna size={16} /> Interference avoidance</button>
+            <button type="button" className={objective === 'desired' ? 'active' : ''} aria-pressed={objective === 'desired'} onClick={() => setObjective('desired')}><Signal size={16} /> Desired communication</button>
+            <button type="button" className={objective === 'avoidance' ? 'active' : ''} aria-pressed={objective === 'avoidance'} onClick={() => setObjective('avoidance')}><Antenna size={16} /> Interference avoidance</button>
           </div>
+          {pair && <p className="linked-objective-note">From the Link workspace: {pair.rx.name} {objective === 'desired' ? 'judges this link as desired' : 'treats this Tx as an interferer'}. Changing it edits {pair.rx.name}.</p>}
         </div>
         <div className="form-section"><h3>Scenario</h3><div className="form-grid three"><TextField label="Scenario or link name" value={link.inputs.scenarioName} onChange={(value) => setInput('scenarioName', value)} /><TextField label="Tx location / identifier" value={link.inputs.txId} onChange={(value) => setInput('txId', value)} /><TextField label="Rx location / identifier" value={link.inputs.rxId} onChange={(value) => setInput('rxId', value)} /></div></div>
         <div className="form-section"><h3>Signal and geometry</h3><div className="form-grid four"><NumberField label="Transmit power" value={link.inputs.transmitPowerDbm} unit="dBm" onChange={(value) => setInput('transmitPowerDbm', value)} help="Transmitter output before Tx loss" /><NumberField label="Operating frequency" value={link.inputs.frequencyGhz} unit="GHz" min={0.000001} onChange={(value) => setInput('frequencyGhz', value)} /><CommitField label="Tx-to-Rx 3D separation" value={link.inputs.distanceM} unit="m" help="Moves Tx along its bearing in the Link workspace" onCommit={(value) => editInput('distanceM', value)} /><NumberField label="Fade margin target" value={link.inputs.fadeMarginTargetDb} unit="dB" min={0} onChange={(value) => setInput('fadeMarginTargetDb', value)} /></div></div>
@@ -230,12 +287,13 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
       </section>
       <aside className="results-column">
         <section className={`result-hero result-tone-${statusTone(result.status)}`}><p className="eyebrow">PREDICTED RECEIVED POWER</p><div className="power-value">{formatNumber(result.receivedPowerDbm, 2)} <span>dBm</span></div><p>{link.inputs.txId || 'Transmitter'} → {link.inputs.rxId || 'Receiver'}</p><ActivePathNotice pair={link.pair} source={profileSource} /></section>
+        <p className="objective-summary wide-objective-summary">{summary}</p>
         <div className="verdict-rows">
-          <div><span>Objective</span><StatusBadge status={result.status} /></div>
+          <div className="objective-verdict"><span>Objective</span><StatusBadge status={result.status} /></div>
           <div><span>Interference</span><StatusBadge status={details.secondaryVerdict} /></div>
         </div>
         <div className="metric-grid">
-          <ReadoutTile label="Link margin" value={formatNumber(result.linkMarginDb)} unit="dB" note="Power above sensitivity" />
+          <ReadoutTile label="Link margin" value={formatNumber(result.linkMarginDb)} unit="dB" note={`Target ${formatNumber(link.inputs.fadeMarginTargetDb)} dB`} />
           <ReadoutTile label="To protected limit" value={formatNumber(details.protectedHeadroomDb)} unit="dB"
             note={`${formatNumber(details.thresholdHeadroomDb)} dB to raw threshold`}
             tone={details.protectedHeadroomDb < 0 ? 'danger' : details.protectedHeadroomDb >= 0 ? 'good' : undefined} />
@@ -253,47 +311,47 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
         </div>
       </aside>
     </div>
-    <CalculatorAnalysisPanel link={link} editInput={editInput} profileSource={profileSource} result={result} details={details} objective={state.linkObjective} eirpLimitStatus={eirpLimitStatus} solveState={state} applyThreshold={value => editInput('interferenceThresholdDbm', value)} />
+    <CalculatorAnalysisPanel link={link} editInput={editInput} profileSource={profileSource} result={result} details={details} objective={objective} eirpLimitStatus={eirpLimitStatus} solveState={state} applyThreshold={value => editInput('interferenceThresholdDbm', value)} />
   </>);
 }
 
-function LinkSchematic({ state, result, protectedLimitDbm }: { state: AppState; result: ReturnType<typeof calculateLink>; protectedLimitDbm: number }) {
+function LinkSchematic({ inputs, objective, result, protectedLimitDbm }: { inputs: LinkInputs; objective: LinkObjective; result: ReturnType<typeof calculateLink>; protectedLimitDbm: number }) {
   const tone = statusTone(result.status);
   const received = result.receivedPowerDbm;
-  const requiredReceiveLevelDbm = state.inputs.sensitivityDbm + state.inputs.fadeMarginTargetDb;
-  const referenceValueDbm = state.linkObjective === 'desired' ? requiredReceiveLevelDbm : state.inputs.interferenceThresholdDbm;
-  const referenceLabel = state.linkObjective === 'desired' ? 'Required level' : 'Interference';
-  const referenceTitle = state.linkObjective === 'desired'
-    ? `Required receive level: sensitivity + ${state.inputs.fadeMarginTargetDb} dB fade margin`
-    : `Interference threshold ${state.inputs.interferenceThresholdDbm} dBm`;
-  const powerValues = [received, state.inputs.sensitivityDbm, referenceValueDbm, protectedLimitDbm].filter(Number.isFinite);
+  const requiredReceiveLevelDbm = inputs.sensitivityDbm + inputs.fadeMarginTargetDb;
+  const referenceValueDbm = objective === 'desired' ? requiredReceiveLevelDbm : inputs.interferenceThresholdDbm;
+  const referenceLabel = objective === 'desired' ? 'Required level' : 'Interference';
+  const referenceTitle = objective === 'desired'
+    ? `Required receive level: sensitivity + ${inputs.fadeMarginTargetDb} dB fade margin`
+    : `Interference threshold ${inputs.interferenceThresholdDbm} dBm`;
+  const powerValues = [received, inputs.sensitivityDbm, referenceValueDbm, protectedLimitDbm].filter(Number.isFinite);
   const scaleMin = powerValues.length ? Math.floor(Math.min(...powerValues) - 10) : -120;
   const scaleMax = powerValues.length ? Math.ceil(Math.max(...powerValues) + 10) : 0;
   const powerPosition = (value: number) => Number.isFinite(value) && scaleMax > scaleMin
     ? Math.max(0, Math.min(100, ((value - scaleMin) / (scaleMax - scaleMin)) * 100))
     : 0;
   const rxPosition = powerPosition(received);
-  const sensitivityPosition = powerPosition(state.inputs.sensitivityDbm);
+  const sensitivityPosition = powerPosition(inputs.sensitivityDbm);
   const referencePosition = powerPosition(referenceValueDbm);
 
   return (
     <section className={`panel link-schematic link-tone-${tone}`} aria-label="Dynamic transmitter to receiver link graphic">
       <div className="panel-heading schematic-heading">
-        <div><p className="eyebrow">LIVE LINK VIEW</p><h2>{state.inputs.scenarioName || 'Untitled scenario'}</h2></div>
-        <div className="schematic-status"><span>{state.linkObjective === 'desired' ? 'Desired communication' : 'Interference avoidance'}</span><StatusBadge status={result.status} /></div>
+        <div><p className="eyebrow">LIVE LINK VIEW</p><h2>{inputs.scenarioName || 'Untitled scenario'}</h2></div>
+        <div className="schematic-status"><span>{objective === 'desired' ? 'Desired communication' : 'Interference avoidance'}</span><StatusBadge status={result.status} /></div>
       </div>
 
       <div className="link-stage">
         <div className="radio-endpoint tx-endpoint">
           <div className="endpoint-icon"><Antenna size={32} strokeWidth={1.7} /><span className="antenna-pulse pulse-one" /><span className="antenna-pulse pulse-two" /></div>
           <span className="endpoint-role">TRANSMITTER</span>
-          <strong>{state.inputs.txId || 'Tx'}</strong>
-          <div className="endpoint-stats"><span><b>{formatNumber(state.inputs.transmitPowerDbm)}</b> dBm output</span><span><b>{formatNumber(state.inputs.txGainDbi)}</b> dBi gain</span></div>
-          <div className="endpoint-loss">Cable & connector loss <b>{formatNumber(state.inputs.txLossDb)} dB</b></div>
+          <strong>{inputs.txId || 'Tx'}</strong>
+          <div className="endpoint-stats"><span><b>{formatNumber(inputs.transmitPowerDbm)}</b> dBm output</span><span><b>{formatNumber(inputs.txGainDbi)}</b> dBi gain</span></div>
+          <div className="endpoint-loss">Cable & connector loss <b>{formatNumber(inputs.txLossDb)} dB</b></div>
         </div>
 
         <div className="propagation-path">
-          <div className="distance-readout"><span>Tx-to-Rx distance</span><strong>{formatNumber(state.inputs.distanceM, state.inputs.distanceM < 100 ? 1 : 0)} m</strong></div>
+          <div className="distance-readout"><span>Tx-to-Rx distance</span><strong>{formatNumber(inputs.distanceM, inputs.distanceM < 100 ? 1 : 0)} m</strong></div>
           <div className="signal-lane">
             <span className="beam-cone beam-from-tx" />
             <span className="signal-line" />
@@ -302,29 +360,29 @@ function LinkSchematic({ state, result, protectedLimitDbm }: { state: AppState; 
             <span className="signal-packet packet-three" />
             <span className="beam-cone beam-into-rx" />
           </div>
-          <div className="path-summary"><span>FSPL <b>{formatNumber(result.fsplDb)} dB</b></span><span>Frequency <b>{formatNumber(state.inputs.frequencyGhz, 3)} GHz</b></span><span>Total loss <b>{formatNumber(result.totalLossDb)} dB</b></span></div>
-          <div className="path-losses"><span>Polarization <b>{formatNumber(state.inputs.polarizationLossDb)} dB</b></span><span>Environment <b>{formatNumber(state.inputs.obstructionLossDb)} dB</b></span><span>Other <b>{formatNumber(state.inputs.otherLossDb)} dB</b></span></div>
+          <div className="path-summary"><span>FSPL <b>{formatNumber(result.fsplDb)} dB</b></span><span>Frequency <b>{formatNumber(inputs.frequencyGhz, 3)} GHz</b></span><span>Total loss <b>{formatNumber(result.totalLossDb)} dB</b></span></div>
+          <div className="path-losses"><span>Polarization <b>{formatNumber(inputs.polarizationLossDb)} dB</b></span><span>Environment <b>{formatNumber(inputs.obstructionLossDb)} dB</b></span><span>Other <b>{formatNumber(inputs.otherLossDb)} dB</b></span></div>
         </div>
 
         <div className="receiver-stack">
           <div className="radio-endpoint rx-endpoint">
             <div className="endpoint-icon"><Antenna size={32} strokeWidth={1.7} /></div>
             <span className="endpoint-role">RECEIVER</span>
-            <strong>{state.inputs.rxId || 'Rx'}</strong>
-            <div className="endpoint-stats"><span><b>{formatNumber(result.receivedPowerDbm)}</b> dBm received</span><span><b>{formatNumber(state.inputs.rxGainDbi)}</b> dBi gain</span></div>
-            <div className="endpoint-loss">Cable & connector loss <b>{formatNumber(state.inputs.rxLossDb)} dB</b></div>
+            <strong>{inputs.rxId || 'Rx'}</strong>
+            <div className="endpoint-stats"><span><b>{formatNumber(result.receivedPowerDbm)}</b> dBm received</span><span><b>{formatNumber(inputs.rxGainDbi)}</b> dBi gain</span></div>
+            <div className="endpoint-loss">Cable & connector loss <b>{formatNumber(inputs.rxLossDb)} dB</b></div>
           </div>
           <div className="power-meter">
             <div className="meter-title"><span>Rx power meter</span><b>{formatNumber(result.receivedPowerDbm)} dBm</b></div>
             <div className="meter-track">
               <span className="meter-fill" style={{ width: `${rxPosition}%` }} />
               <span className="meter-needle" style={{ left: `${rxPosition}%` }} />
-              <span className="meter-marker sensitivity-marker" style={{ left: `${sensitivityPosition}%` }} title={`Sensitivity ${state.inputs.sensitivityDbm} dBm`} />
-              <span className={`meter-marker ${state.linkObjective === 'desired' ? 'required-marker' : 'threshold-marker'}`} style={{ left: `${referencePosition}%` }} title={referenceTitle} />
+              <span className="meter-marker sensitivity-marker" style={{ left: `${sensitivityPosition}%` }} title={`Sensitivity ${inputs.sensitivityDbm} dBm`} />
+              <span className={`meter-marker ${objective === 'desired' ? 'required-marker' : 'threshold-marker'}`} style={{ left: `${referencePosition}%` }} title={referenceTitle} />
               {Number.isFinite(protectedLimitDbm) && <span className="meter-marker protected-marker" style={{ left: `${powerPosition(protectedLimitDbm)}%` }} title={`Protected limit ${formatNumber(protectedLimitDbm)} dBm`} />}
             </div>
             <div className="meter-scale"><span>{scaleMin} dBm</span><span>{scaleMax} dBm</span></div>
-            <div className="threshold-key"><span className="sensitivity-key">Sensitivity <b>{formatNumber(state.inputs.sensitivityDbm)} dBm</b></span><span className={state.linkObjective === 'desired' ? 'required-key' : 'threshold-key-item'} title={referenceTitle}>{referenceLabel} <b>{formatNumber(referenceValueDbm)} dBm</b></span><span className="protected-key">Protected limit <b>{formatNumber(protectedLimitDbm)} dBm</b></span></div>
+            <div className="threshold-key"><span className="sensitivity-key">Sensitivity <b>{formatNumber(inputs.sensitivityDbm)} dBm</b></span><span className={objective === 'desired' ? 'required-key' : 'threshold-key-item'} title={referenceTitle}>{referenceLabel} <b>{formatNumber(referenceValueDbm)} dBm</b></span><span className="protected-key">Protected limit <b>{formatNumber(protectedLimitDbm)} dBm</b></span></div>
           </div>
         </div>
       </div>
@@ -381,10 +439,10 @@ function SimpleSweepTable({ headers, rows, total }: { headers: string[]; rows: s
   return <><div className="panel-heading"><div><p className="eyebrow">DATA PREVIEW</p><h3>First {Math.min(20, total)} of {total} points</h3></div></div><div className="table-scroll"><table><thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div></>;
 }
 
-function PlacementView({ state, setState }: { state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>> }) {
-  const rows = useMemo(() => calculatePlacements(state.inputs, state.placements, state.linkObjective), [state.inputs, state.placements, state.linkObjective]);
+function PlacementView({ state, setState, objective }: { state: AppState; objective: LinkObjective; setState: React.Dispatch<React.SetStateAction<AppState>> }) {
+  const rows = useMemo(() => calculatePlacements(state.inputs, state.placements, objective), [state.inputs, state.placements, objective]);
   const update = (id: string, key: keyof PlacementScenario, value: string | number) => setState((current) => ({ ...current, placements: current.placements.map((row) => row.id === id ? { ...row, [key]: value } : row) }));
-  return <section className="panel placement-panel"><div className="panel-heading"><div><p className="eyebrow">PLACEMENT COMPARISON</p><h2>Compare candidate sites</h2><p className="muted">Uses the calculator's transmit power, frequency, thresholds, fade target, and <b>{state.linkObjective === 'desired' ? 'desired communication' : 'interference avoidance'}</b> objective. Each row supplies its own gains, distance, and losses.</p></div><span className="version-chip">{rows.length} SCENARIOS</span></div><div className="table-scroll"><table className="placement-table"><thead><tr><th>Rank</th><th>Scenario</th><th>Distance (m)</th><th>Tx gain</th><th>Rx gain</th><th>Tx loss</th><th>Rx loss</th><th>Pol.</th><th>Obstr.</th><th>Other</th><th>Total loss</th><th>Power (dBm)</th><th>Link margin</th><th>Interference margin</th><th>Status</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><span className="rank">{row.rank || '—'}</span></td><td><input aria-label="Scenario name" value={row.name} onChange={(e) => update(row.id, 'name', e.target.value)} /></td>{(['distanceM','txGainDbi','rxGainDbi','txLossDb','rxLossDb','polarizationLossDb','obstructionLossDb','otherLossDb'] as const).map((key) => <td key={key}><input aria-label={key} type="number" value={row[key]} onChange={(e) => update(row.id, key, Number(e.target.value))} /></td>)}<td>{formatNumber(row.totalLossDb)}</td><td className="emphasis">{formatNumber(row.receivedPowerDbm)}</td><td>{formatNumber(row.linkMarginDb)}</td><td>{formatNumber(row.interferenceMarginDb)}</td><td><StatusBadge status={row.status} /></td></tr>)}</tbody></table></div></section>;
+  return <section className="panel placement-panel"><div className="panel-heading"><div><p className="eyebrow">PLACEMENT COMPARISON</p><h2>Compare candidate sites</h2><p className="muted">Uses the calculator's transmit power, frequency, thresholds, fade target, and <b>{objective === 'desired' ? 'desired communication' : 'interference avoidance'}</b> objective. Each row supplies its own gains, distance, and losses.</p></div><span className="version-chip">{rows.length} SCENARIOS</span></div><div className="table-scroll"><table className="placement-table"><thead><tr><th>Rank</th><th>Scenario</th><th>Distance (m)</th><th>Tx gain</th><th>Rx gain</th><th>Tx loss</th><th>Rx loss</th><th>Pol.</th><th>Obstr.</th><th>Other</th><th>Total loss</th><th>Power (dBm)</th><th>Link margin</th><th>Interference margin</th><th>Status</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><span className="rank">{row.rank || '—'}</span></td><td><input aria-label="Scenario name" value={row.name} onChange={(e) => update(row.id, 'name', e.target.value)} /></td>{(['distanceM','txGainDbi','rxGainDbi','txLossDb','rxLossDb','polarizationLossDb','obstructionLossDb','otherLossDb'] as const).map((key) => <td key={key}><input aria-label={key} type="number" value={row[key]} onChange={(e) => update(row.id, key, Number(e.target.value))} /></td>)}<td>{formatNumber(row.totalLossDb)}</td><td className="emphasis">{formatNumber(row.receivedPowerDbm)}</td><td>{formatNumber(row.linkMarginDb)}</td><td>{formatNumber(row.interferenceMarginDb)}</td><td><StatusBadge status={row.status} /></td></tr>)}</tbody></table></div></section>;
 }
 
 function GuideView() {

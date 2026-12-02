@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronUp, Maximize2, Minimize2 } from 'lucide-react';
-import { activePair, type LinkPin } from '../../lib/activeLink';
+import { activePair, linkedObjective, linkedStatus, type LinkPin } from '../../lib/activeLink';
 import { buildingsOf, flatGround } from '../../lib/buildings';
 import type { GroundAt } from '../../lib/elevation';
 import { calculateLink, formatNumber } from '../../lib/rf';
-import { effectiveObjective, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, separationM, type PairResult } from '../../lib/sensors';
-import { pairVerdict, rankInterferers, type ReceiverAssessment } from '../../lib/interference';
+import { groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, separationM, type PairResult } from '../../lib/sensors';
+import { rankInterferers, type ReceiverAssessment } from '../../lib/interference';
 import type { AppState, LinkInputs } from '../../types';
 import { CommitField, Metric, NumberField, StatusBadge, statusTone } from '../ui';
 import { PathProfileChart } from './PathProfileChart';
@@ -58,18 +58,19 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
   const { map } = state;
   const [view, setView] = usePref<'budget' | 'matrix'>('drawerView', 'budget', oneOf('budget', 'matrix'));
   const pair = useMemo(() => activePair(map, groundAt, state.inputs, pin, pairs), [map, groundAt, state.inputs, pin, pairs]);
+  const rxPairs = useMemo(() => pair ? pairs.filter(p => p.rxId === pair.rx.id) : [], [pair, pairs]);
+  const displayedPair = pair && rxPairs.find(p => p.txId === pair.tx.id);
   const model = useMemo(() => {
     if (!pair) return null;
     const distanceM = separationM(pair.tx, pair.rx, groundAt, map.useTerrainElevation);
     const { inputs, rejectionDb, polarizationDb, pattern } = pairLinkInputs(map, state.inputs, pair.tx, pair.rx, distanceM, { elevationsM: pairElevationsM(pair.tx, pair.rx, groundAt, map.useTerrainElevation) });
     const propagation = pairPropagation(map, pair.tx, pair.rx, inputs.frequencyGhz, groundAt);
-    const objective = pairs.find(p => p.txId === pair.tx.id && p.rxId === pair.rx.id)?.intended === false ? 'avoidance' : effectiveObjective(map, pair.rx);
+    const objective = linkedObjective(map, pair.rx, displayedPair ?? undefined);
     const result = calculateLink({ ...inputs, otherLossDb: inputs.otherLossDb + propagation.lossDb }, objective);
     const known = [pair.tx, pair.rx].every((s) => groundOf(s, groundAt, map.useTerrainElevation) !== null) && Number.isFinite(propagation.lossDb);
     return { inputs, propagation, objective, result, known, rejectionDb, polarizationDb, pattern };
-  }, [pair, map, state.inputs, groundAt, pairs]);
+  }, [pair, map, state.inputs, groundAt, displayedPair]);
 
-  const rxPairs = useMemo(() => pair ? pairs.filter(p => p.rxId === pair.rx.id) : [], [pair, pairs]);
   const links = useMemo(() => pair ? receiverSummary(rxPairs, pair.rx.id).links : [], [pair, rxPairs]);
   const interferers = useMemo(() => pair && !links.length ? rankInterferers(rxPairs, pair.rx.id) : null, [pair, links, rxPairs]);
   // An avoidance receiver has no desired links, so its meter shows the shown pair against the interference threshold.
@@ -94,7 +95,6 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
   }
   const { inputs, propagation, objective, result, known } = model;
   const assessment = assessments.get(pair.rx.id)!;
-  const displayedPair = rxPairs.find(p => p.txId === pair.tx.id);
   const defaultLinkLabel = interferers && map.selectedId === pair.tx.id ? 'Selected transmitter'
     : interferers && !interferers.known.length ? 'Nearest (all paths unknown)' : 'Strongest (re-ranks as you edit)';
   const selectLink = (txId: string) => {
@@ -102,7 +102,7 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
     const next = { rxId: pair.rx.id, txId };
     onPin(interferers ? { ...next, scope: 'pair' } : next);
   };
-  const status = objective === 'avoidance' ? displayedPair ? pairVerdict(displayedPair, pair.rx, assessment.marginDb) : 'Invalid input' : assessment.links.find(l => l.txId === pair.tx.id)?.status ?? result.status;
+  const status = linkedStatus(pair, displayedPair ?? undefined, assessment, objective, result.status);
   const num = <K extends keyof LinkInputs>(key: K) => (v: number) => { onEdit(key, v as LinkInputs[K]); };
   const text = (key: keyof typeof TEXT_LABELS) => (
     <label className="field"><span>{TEXT_LABELS[key]}</span><input type="text" value={inputs[key]} onChange={(e) => { onEdit(key, e.target.value); }} /></label>

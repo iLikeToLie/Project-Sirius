@@ -36,7 +36,7 @@ const pathMessages = {
   'terrain failed': 'Terrain data unavailable',
 };
 
-function requestPath(a: LatLon, b: LatLon, source: Omit<ProfileSource, 'groundAt'>, retry?: PathIssue) {
+export function requestPath(a: LatLon, b: LatLon, source: Omit<ProfileSource, 'groundAt'>, retry?: PathIssue) {
   if (!retry || retry === 'buildings failed') source.ensureBuildings?.([[a, b]], Boolean(retry));
   if (source.useTerrainElevation && (!retry || retry === 'terrain failed')) {
     const from = toLocalM(a), to = toLocalM(b);
