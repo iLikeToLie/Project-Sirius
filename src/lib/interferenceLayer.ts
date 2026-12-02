@@ -47,7 +47,7 @@ export function placementPlan(map: MapScenario, shared: LinkInputs, tx: Sensor, 
 /** Returned when the map shows a gradient, which draws no band edges. */
 const NO_OUTLINES: ZoneResult['outlines'] = { sensitivity: [], required: [], interference: [] };
 
-export function placementZones(plan: ReturnType<typeof placementPlan>, raster: ScalarGrid, out: MultiFieldResult, withOutlines = true): ZoneResult {
+export function placementZones(plan: ReturnType<typeof placementPlan>, raster: ScalarGrid, out: MultiFieldResult, withOutlines = true, overEirpLimit = false): ZoneResult {
   const classes = new Uint8Array(raster.values.length);
   // One scratch record per path, refilled per node; placementClass only reads them.
   const victims = plan.victims.map(v => ({ ...v, powerDbm: NaN }));
@@ -56,7 +56,8 @@ export function placementZones(plan: ReturnType<typeof placementPlan>, raster: S
     if (!Number.isFinite(raster.values[k])) { classes[k] = PLACEMENT.unknown; continue; }
     for (let i = 0; i < victims.length; i++) victims[i].powerDbm = out.powers[i]?.[k] ?? NaN;
     for (let i = 0; i < served.length; i++) served[i].powerDbm = out.powers[victims.length + i]?.[k] ?? NaN;
-    classes[k] = placementClass(victims, served);
+    const classification = placementClass(victims, served);
+    classes[k] = overEirpLimit && classification === PLACEMENT.recommended ? PLACEMENT.safe : classification;
   }
   return { jobId: out.jobId, cols: raster.cols, rows: raster.rows, cellSizeM: Math.max(raster.dx, raster.dy),
     bounds: { minX: raster.x0, maxX: raster.x0 + raster.cols * raster.dx, minY: raster.y0, maxY: raster.y0 + raster.rows * raster.dy },

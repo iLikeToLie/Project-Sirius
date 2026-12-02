@@ -9,6 +9,9 @@ import { withBuildings } from './lib/buildings';
 import type { GroundAt } from './lib/elevation';
 import { offsetLatLon } from './lib/geo';
 import { calculateLink, formatNumber } from './lib/rf';
+import { calculatorDetails } from './lib/calculatorExtras';
+import { LimitsSection } from './components/calculator/CalculatorInputs';
+import { SolveTarget } from './components/calculator/CalculatorAnalysis';
 import { assessAll } from './lib/interference';
 import { SelectedSensorCard } from './components/map/SelectedSensorCard';
 import { LinkBudgetDrawer } from './components/map/LinkBudgetDrawer';
@@ -18,7 +21,7 @@ import { useElevationTiles } from './components/map/useElevationTiles';
 import { SensorChannel } from './components/map/SensorChannel';
 import { SensorListCard } from './components/map/SensorListCard';
 import { LinkSettingsCard } from './components/map/LinkSettingsCard';
-import { CommitField } from './components/ui';
+import { CommitField, Toggle } from './components/ui';
 import { evaluatePairs } from './lib/sensors';
 import type { AppState } from './types';
 
@@ -34,6 +37,7 @@ vi.mock('react', async importOriginal => {
   const react = await importOriginal<typeof import('react')>();
   return {
     ...react,
+    useMemo: (factory: () => unknown, deps: readonly unknown[]) => fieldHooks.current ? factory() : react.useMemo(factory, deps),
     useState: (initial: unknown) => (fieldHooks.current?.useState ?? react.useState)(initial === 'calculator' ? sweepView.current : initial),
     useEffect: (...args: Parameters<typeof react.useEffect>) => (fieldHooks.current?.useEffect ?? react.useEffect)(...args),
     useRef: (initial: unknown) => (fieldHooks.current?.useRef ?? react.useRef)(initial),
@@ -375,7 +379,7 @@ describe('numeric input commits', () => {
     const update = vi.fn(onChange);
     const frequency = renderInput(() => {
       type Props = { frequencyGhz: number };
-      const settings = LinkSettingsCard({ inputs: state.inputs, map: state.map, setMap: noop, onChange: update });
+      const settings = LinkSettingsCard({ inputs: state.inputs, map: state.map, setMap: noop, onChange: update, settings: state.calculator!, updateSettings: noop });
       const control = findElement<Props>(settings, element => 'frequencyGhz' in element.props)!;
       return (control.type as (props: Props) => ReactNode)(control.props);
     });
@@ -389,6 +393,74 @@ describe('numeric input commits', () => {
     frequency.key('Enter');
     frequency.blur();
     expect(update.mock.calls).toEqual([['frequencyGhz', 0.433]]);
+  });
+});
+
+describe('scenario-wide EIRP limit', () => {
+  it('reads and edits the same settings in the workspace and Calculator', () => {
+    const state = freshDefaultState();
+    const updateSettings = (patch: Partial<NonNullable<AppState['calculator']>>) => {
+      state.calculator = { ...state.calculator!, ...patch };
+    };
+    const workspace = () => LinkSettingsCard({ inputs: state.inputs, map: state.map, setMap: noop, onChange: noop, settings: state.calculator!, updateSettings });
+    const limits = () => LimitsSection({ settings: state.calculator!, updateSettings });
+    const toggle = (tree: ReactNode) => findElement<ComponentProps<typeof Toggle>>(tree, element => element.type === Toggle)!.props;
+    toggle(workspace()).onChange(true);
+    expect(toggle(limits()).checked).toBe(true);
+    commitField(limits(), 'EIRP limit').onCommit(36.125);
+    expect(commitField(workspace(), 'EIRP limit').value).toBe(36.125);
+    toggle(limits()).onChange(false);
+    expect(toggle(workspace()).checked).toBe(false);
+  });
+
+  it('flags infeasible desired solutions and disables Tx Apply while leaving Rx gain and distance available', () => {
+    const state = freshDefaultState();
+    state.map.sensors = [];
+    state.calculator = { ...state.calculator!, eirpLimitEnabled: true, eirpLimitDbm: -100 };
+    const link = activeLinkDetails(state, flat);
+    const result = calculateLink(link.inputs, 'desired');
+    const render = () => renderToStaticMarkup(<SolveTarget link={link} result={result} details={calculatorDetails(state, link, result)} objective="desired" editInput={noop} solveState={state} open />);
+    const limited = render();
+    expect(limited).toContain('Exceeds the EIRP limit by');
+    expect(limited).toContain('Current EIRP is over the limit');
+    const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*aria-label="Apply ${label}"[^>]*>`))?.[0];
+    for (const label of ['solved Tx power', 'gain change to Tx']) {
+      expect(button(limited, label)).toContain('disabled=""');
+      expect(button(limited, label)).toContain('title="Exceeds the EIRP limit by');
+    }
+    for (const label of ['gain change to Rx', 'solved distance']) {
+      expect(button(limited, label)).toBeDefined();
+      expect(button(limited, label)).not.toContain('disabled=""');
+    }
+    state.calculator.eirpLimitEnabled = false;
+    const uncapped = render();
+    expect(uncapped).not.toContain('EIRP limit');
+    expect(button(uncapped, 'solved Tx power')).toBeDefined();
+    expect(button(uncapped, 'solved Tx power')).not.toContain('disabled=""');
+  });
+
+  it.each([true, false])('applies a strictly protective linked power at zero margin (limit enabled: %s)', enabled => {
+    const state = freshDefaultState();
+    state.map.useTerrainElevation = false;
+    state.map.propagationModel = 'free-space';
+    state.map.sensors[1].protectionMarginDb = 0;
+    const link = activeLinkDetails(state, flat);
+    const result = calculateLink(link.inputs, 'avoidance');
+    const target = result.receivedPowerDbm - 5;
+    state.map.sensors[1].interferenceThresholdDbm = target;
+    const updatedLink = activeLinkDetails(state, flat);
+    const currentEirp = link.inputs.transmitPowerDbm - link.inputs.txLossDb + link.inputs.txGainDbi;
+    state.calculator = { ...state.calculator!, eirpLimitEnabled: enabled, eirpLimitDbm: currentEirp - 10 };
+    const editInput = vi.fn<ComponentProps<typeof SolveTarget>['editInput']>(noop);
+    const tree = renderWithState(() => SolveTarget({ link: updatedLink, result, details: calculatorDetails(state, updatedLink, result), objective: 'avoidance', editInput, profileSource: { groundAt: flat, useTerrainElevation: false, ensureBox: noop }, solveState: state, open: true }));
+    const button = findElement<ComponentProps<'button'>>(tree(), element => element.props['aria-label'] === 'Apply solved Tx power')!.props;
+    expect(button.disabled).toBe(false);
+    button.onClick!({} as never);
+    const power = editInput.mock.calls[0]?.[1];
+    expect(power).toBeDefined();
+    const candidate = calculateLink({ ...updatedLink.inputs, transmitPowerDbm: power! }, 'avoidance');
+    expect(candidate.receivedPowerDbm).toBeLessThan(target);
+    if (enabled) expect(power).toBeCloseTo(link.inputs.transmitPowerDbm - 10, 10);
   });
 });
 

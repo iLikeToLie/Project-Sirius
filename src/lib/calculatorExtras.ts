@@ -1,5 +1,6 @@
 import { DEFAULT_CALCULATOR } from '../data/defaults';
 import type { AppState, LinkInputs, LinkObjective, Sensor } from '../types';
+import { maxTxPowerForEirp } from './antenna';
 import { buildingsOf, withBuildings } from './buildings';
 import { activeLinkDetails, applyInputEdit, type LinkState } from './activeLink';
 import { effectiveMarginDb, pairVerdict } from './interference';
@@ -249,14 +250,28 @@ function solveBearingDistance(bearing: BearingSolve, targetDbm: number) {
   return { distanceM: verified ? passingM : NaN, verifiedToM, coverageLimited, terrainUnavailable, waitingFor, hasPassing };
 }
 
-export function solveCalculatorTarget(inputs: LinkInputs, result: LinkResult, targetDbm: number, bearing?: BearingSolve) {
-  const gainChangeDb = targetDbm - result.receivedPowerDbm;
+type SolveLimits = { objective: LinkObjective; protectionMarginDb: number; eirpLimitDbm?: number };
+
+export function solveCalculatorTarget(inputs: LinkInputs, result: LinkResult, targetDbm: number, bearing?: BearingSolve, limits?: SolveLimits) {
+  // At zero protection margin, equality with the interference threshold still fails.
+  const solveTargetDbm = limits?.objective === 'avoidance' && limits.protectionMarginDb === 0 ? targetDbm - 1e-9 : targetDbm;
+  const gainChangeDb = solveTargetDbm - result.receivedPowerDbm;
   const bearingSolution = bearing && solveBearingDistance(bearing, targetDbm);
+  const powerAtTargetDbm = inputs.transmitPowerDbm + gainChangeDb;
+  const limit = limits?.eirpLimitDbm;
+  const maxDbm = limit === undefined ? Infinity : maxTxPowerForEirp(limit, inputs.txLossDb, inputs.txGainDbi);
+  const powerCappedByEirp = limits?.objective === 'avoidance' && Number.isFinite(powerAtTargetDbm) && powerAtTargetDbm > maxDbm;
+  const transmitPowerDbm = powerCappedByEirp ? maxDbm : powerAtTargetDbm;
+  const txGainMaxPowerDbm = limit === undefined ? Infinity : maxTxPowerForEirp(limit, inputs.txLossDb, inputs.txGainDbi + gainChangeDb);
   return {
     distanceM: bearingSolution ? bearingSolution.distanceM : thresholdSlantRangeM(inputs, targetDbm),
     bearingSolution,
-    transmitPowerDbm: inputs.transmitPowerDbm + gainChangeDb,
+    transmitPowerDbm,
     gainChangeDb,
+    powerCappedByEirp,
+    txPowerEirpOverageDb: transmitPowerDbm - maxDbm,
+    txGainEirpOverageDb: inputs.transmitPowerDbm - txGainMaxPowerDbm,
+    currentEirpOverageDb: inputs.transmitPowerDbm - maxDbm,
   };
 }
 

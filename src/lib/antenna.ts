@@ -209,6 +209,11 @@ export function effectiveGainDbi(map: Models, sensor: Sensor): number {
   return model ? model.gainDbi : sensor.gainDbi;
 }
 
+/** Maximum conducted Tx power for a boresight EIRP limit. */
+export function maxTxPowerForEirp(eirpLimitDbm: number, cableLossDb: number, gainDbi: number): number {
+  return eirpLimitDbm + cableLossDb - gainDbi;
+}
+
 /**
  * Points every sensor with an Aim at target at it (bearing to 0.1°). Returns the same array, and the same
  * sensor objects, when nothing changes.

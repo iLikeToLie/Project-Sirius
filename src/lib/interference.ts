@@ -1,7 +1,7 @@
 import type { MapScenario, ScreeningStatus, Sensor } from '../types';
 import { effectiveObjective, receiverSummary, worstLink, type PairResult } from './sensors';
 import { formatNumber } from './rf';
-import { bearingDeg, normAzimuth, patternLossDb, resolveAntenna } from './antenna';
+import { bearingDeg, effectiveGainDbi, maxTxPowerForEirp, normAzimuth, patternLossDb, resolveAntenna } from './antenna';
 
 type InterferenceStatus = 'Possible interference' | 'Marginal interference' | 'Below interference threshold';
 
@@ -97,8 +97,9 @@ export function worstAssessedLink(assessment: ReceiverAssessment, links: PairRes
 
 export interface TransmitterPowerRange {
   maxDbm: number;
+  receiverMaxDbm: number;
   limitedBy: string | null;
-  limitKind: 'threshold' | 'ci' | null;
+  limitKind: 'threshold' | 'ci' | 'eirp' | null;
   minDbm: number | null;
   minFor: string | null;
   unknownPaths: number;
@@ -283,10 +284,10 @@ export function mitigations(map: MapScenario, assessment: ReceiverAssessment, pa
 }
 
 /** Bounds for one transmitter, holding geometry and every other transmitter fixed. */
-export function transmitterPowerRange(map: MapScenario, txId: string, pairs: PairResult[]): TransmitterPowerRange {
+export function transmitterPowerRange(map: MapScenario, txId: string, pairs: PairResult[], eirpLimitDbm?: number): TransmitterPowerRange {
   const tx = map.sensors.find(s => s.id === txId && s.role === 'tx');
   if (!tx) throw new Error('Power range requires a transmitter in this scenario.');
-  const range: TransmitterPowerRange = { maxDbm: Infinity, limitedBy: null, limitKind: null, minDbm: null, minFor: null, unknownPaths: 0 };
+  const range: TransmitterPowerRange = { maxDbm: Infinity, receiverMaxDbm: Infinity, limitedBy: null, limitKind: null, minDbm: null, minFor: null, unknownPaths: 0 };
   const unknown = new Set<PairResult>();
   const known = (p: PairResult) => {
     const valid = p.elevationKnown && p.result.valid && Number.isFinite(p.result.receivedPowerDbm);
@@ -322,5 +323,14 @@ export function transmitterPowerRange(map: MapScenario, txId: string, pairs: Pai
     }
   }
   range.unknownPaths = unknown.size;
+  range.receiverMaxDbm = range.maxDbm;
+  if (eirpLimitDbm !== undefined) {
+    const cap = maxTxPowerForEirp(eirpLimitDbm, tx.cableLossDb, effectiveGainDbi(map, tx));
+    if (cap < range.maxDbm) {
+      range.maxDbm = cap;
+      range.limitedBy = null;
+      range.limitKind = 'eirp';
+    }
+  }
   return range;
 }

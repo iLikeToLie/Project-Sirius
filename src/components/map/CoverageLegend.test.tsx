@@ -16,3 +16,8 @@ it('enables Placement for a selected transmitter and explains categories, member
   expect(html).not.toContain('Show all bands');
   expect(html).not.toContain('Coverage style');
 });
+
+it('explains an EIRP overage in the Placement legend', () => {
+  const html = renderToStaticMarkup(<CoverageLegend objective="desired" showAll={false} onShowAll={() => {}} terrain={false} coverageStyle="bands" onCoverageStyle={() => {}} coverageLayer="placement" onCoverageLayer={() => {}} placementName="T1" eirpOverageDb={2.5} />);
+  expect(html).toContain('T1 is 2.50 dB over the EIRP limit; classes use its current power.');
+});

@@ -22,6 +22,25 @@ const rx = state.map.sensors[1];
 const assessment = assessments.get(rx.id)!;
 
 describe('interference workspace display', () => {
+  it('shows the enabled scenario limit and explains an EIRP-bound infeasible power range', () => {
+    const scenario = freshDefaultState();
+    const [tx, receiver] = scenario.map.sensors;
+    scenario.map.useTerrainElevation = false;
+    receiver.objective = 'desired';
+    receiver.desiredTxIds = [tx.id];
+    const results = evaluatePairs(scenario.map, scenario.inputs, () => 0);
+    const settings = { ...scenario.calculator!, eirpLimitEnabled: true, eirpLimitDbm: -100 };
+    const card = renderToStaticMarkup(<LinkSettingsCard inputs={scenario.inputs} map={scenario.map} setMap={noop} onChange={noop} settings={settings} updateSettings={noop} />);
+    expect(card).toContain('EIRP limit (all transmitters, boresight)');
+    expect(card).toContain('value="-100"');
+    const render = (eirpLimitDbm?: number) => renderToStaticMarkup(<SelectedSensorCard defaultFrequencyGhz={scenario.inputs.frequencyGhz} sensor={tx} map={scenario.map} pairs={results} assessments={assessAll(scenario.map, results)} groundAt={() => 0} zoneInfo={null} onChange={noop} onRoleChange={noop} onZonesFor={noop} eirpLimitDbm={eirpLimitDbm} />);
+    const limited = render(settings.eirpLimitDbm);
+    expect(limited).toContain('Limited by EIRP limit (-100.00 dBm)');
+    expect(limited).toMatch(/No feasible power:[^<]+EIRP limit/);
+    expect(limited).not.toContain('Set to max');
+    expect(render()).not.toContain('EIRP limit');
+  });
+
   it('offers all four polarization choices for transmitters and receivers', () => {
     for (const sensor of state.map.sensors) {
       const html = renderToStaticMarkup(<SelectedSensorCard defaultFrequencyGhz={state.inputs.frequencyGhz} sensor={sensor} map={state.map} pairs={pairs} assessments={assessments} groundAt={() => 0} zoneInfo={null} onChange={noop} onRoleChange={noop} onZonesFor={noop} />);
@@ -31,7 +50,7 @@ describe('interference workspace display', () => {
   });
 
   it('explains additive shared polarization loss and cautious urban XPD settings', () => {
-    const html = renderToStaticMarkup(<LinkSettingsCard inputs={state.inputs} map={state.map} setMap={noop} onChange={noop} />);
+    const html = renderToStaticMarkup(<LinkSettingsCard inputs={state.inputs} map={state.map} setMap={noop} onChange={noop} settings={state.calculator!} updateSettings={noop} />);
     for (const text of ['Cross-polar discrimination (XPD)', '15 dB', 'cluttered urban', 'per-sensor mismatch is added on top']) expect(html).toContain(text);
   });
 
@@ -112,7 +131,7 @@ describe('interference workspace display', () => {
   });
 
   it('exposes scenario interference settings', () => {
-    const html = renderToStaticMarkup(<LinkSettingsCard inputs={state.inputs} map={state.map} setMap={noop} onChange={noop} />);
+    const html = renderToStaticMarkup(<LinkSettingsCard inputs={state.inputs} map={state.map} setMap={noop} onChange={noop} settings={state.calculator!} updateSettings={noop} />);
     for (const text of ['Protection margin', 'Avoidance receivers only', 'All receivers', 'Off']) expect(html).toContain(text);
   });
 

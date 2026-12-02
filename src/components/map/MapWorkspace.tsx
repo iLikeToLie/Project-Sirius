@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, Expand, Eye, EyeOff, Maximize2, Minus, Plus, Shrink, SlidersHorizontal } from 'lucide-react';
+import { DEFAULT_CALCULATOR } from '../../data/defaults';
 import { activePair, applyInputEdit, pinForEdit, zoneReceiver, type LinkPin } from '../../lib/activeLink';
 import { buildingsActive, sensorPaths, withBuildings } from '../../lib/buildings';
 import { coverageStepM, coverageZones } from '../../lib/coverage';
@@ -8,14 +9,14 @@ import { signalRange } from '../../lib/signalColour';
 import { sampleGrid, type ScalarGrid } from '../../lib/contours';
 import type { GroundAt } from '../../lib/elevation';
 import { type LatLon, SG_REFERENCE, offsetLatLon, toLatLon, toLocalM } from '../../lib/geo';
-import { applyAimTracking, effectiveGainDbi, patternKey, resolveAntenna, trackMap } from '../../lib/antenna';
+import { applyAimTracking, effectiveGainDbi, maxTxPowerForEirp, patternKey, resolveAntenna, trackMap } from '../../lib/antenna';
 import { addSensor, changeRole, createSensor, evaluatePairs, effectiveObjective, groundOf, pairLinkInputs, receiverSummary, removeSensor } from '../../lib/sensors';
 import { assessAll, pairVerdict, usesAggregate, worstAssessedLink } from '../../lib/interference';
 import { interferenceSources, interferenceZones, placementPlan, placementZones, referenceReceiver, streetBuildingM } from '../../lib/interferenceLayer';
 import { multiFieldKey } from '../../lib/multiField';
 import { sameZoneResult } from '../../lib/zones';
 import { thresholdSlantRangeM } from '../../lib/thresholds';
-import type { AppState, LinkInputs, MapScenario, Sensor } from '../../types';
+import type { AppState, CalculatorSettings, LinkInputs, MapScenario, Sensor } from '../../types';
 import { useCoverageWorker, useMultiFieldWorker, useZoneWorker } from '../useFieldWorker';
 import { isBoolean, oneOf, usePref } from '../usePref';
 import { useKeyed, useStableValue } from './useStable';
@@ -140,6 +141,12 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
   }, [dragging, sensors, settledMap, settledPairs, liveMap, state.inputs, groundAt]);
   const assessments = useMemo(() => assessAll(liveMap, pairs), [liveMap, pairs]);
   const selected = sensors.find((s) => s.id === map.selectedId) ?? null;
+  const settings = state.calculator ?? DEFAULT_CALCULATOR;
+  const eirpLimitDbm = settings.eirpLimitEnabled ? settings.eirpLimitDbm : undefined;
+  const eirpOverageDb = selected?.role === 'tx' && eirpLimitDbm !== undefined
+    ? selected.powerDbm - maxTxPowerForEirp(eirpLimitDbm, selected.cableLossDb, effectiveGainDbi(liveMap, selected))
+    : 0;
+  const overEirpLimit = eirpOverageDb > 0;
 
   useEffect(() => {
     if (!showSettings) return;
@@ -153,6 +160,7 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
   const setMap = (update: (current: MapScenario) => MapScenario) => setState((current) => ({ ...current, map: trackMap(update(current.map)) }));
   const updateSensor = (id: string, patch: Partial<Sensor>) => setMap((m) => ({ ...m, sensors: m.sensors.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
   const select = (id: string) => setMap((m) => ({ ...m, selectedId: id }));
+  const updateSettings = (patch: Partial<CalculatorSettings>) => setState(current => ({ ...current, calculator: { ...(current.calculator ?? DEFAULT_CALCULATOR), ...patch } }));
   const setShared = <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => setState((current) => ({ ...current, inputs: { ...current.inputs, [key]: value } }));
 
   const editInput = <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]): string | undefined => {
@@ -306,10 +314,10 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
   // Reclassifying after a rename or a threshold edit often paints the same map; keep the old result then so the map is not repainted.
   const zoneResult = useStableValue(useMemo(() => coverageLayer !== 'range'
     ? multi.result && multiRequest && multi.resultKey === multiRequest.key
-      ? coverageLayer === 'placement' ? placement ? placementZones(placement, multiRequest.request.raster, multi.result, bands) : null
+      ? coverageLayer === 'placement' ? placement ? placementZones(placement, multiRequest.request.raster, multi.result, bands, overEirpLimit) : null
         : referenceRx ? interferenceZones(liveMap, referenceRx, multiRequest.request.raster, multi.result, bands) : null : null
     : terrain ? coverage.result && coverageRequest && zoneRequest ? coverageZones(coverage.result, coverageRequest, zoneRequest.request.ground, bands) : null : free.result,
-  [coverageLayer, placement, multi.result, multi.resultKey, multiRequest, referenceRx, liveMap, terrain, coverage.result, coverageRequest, zoneRequest, free.result, bands]), sameZoneResult);
+  [coverageLayer, placement, multi.result, multi.resultKey, multiRequest, referenceRx, liveMap, terrain, coverage.result, coverageRequest, zoneRequest, free.result, bands, overEirpLimit]), sameZoneResult);
   const refining = coverageLayer !== 'range' ? multi.refining : terrain ? coverage.refining : free.refining;
   const objective = coverageLayer === 'interference' ? 'avoidance' : zone ? effectiveObjective(liveMap, zone.rx) : map.defaultObjective;
   // Rings are free-space reference ranges, so they would mislead once terrain diffraction is on.
@@ -447,7 +455,7 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
         {refining && <span className="refining" role="status">Refining coverage…</span>}
       </div>
 
-      <CoverageLegend objective={objective} showAll={showAll} onShowAll={setShowAll} terrain={terrain} range={zones?.range} coverageStyle={coverageStyle} onCoverageStyle={setCoverageStyle} coverageLayer={coverageLayer} onCoverageLayer={setCoverageLayer} referenceName={referenceRx?.name} aggregate={referenceRx ? usesAggregate(liveMap, referenceRx) : false} placementName={selected?.role === 'tx' ? selected.name : undefined} victimNames={placement?.victims.map(v => v.rx.name)} servedNames={placement?.served.map(s => s.name)} />
+      <CoverageLegend objective={objective} showAll={showAll} onShowAll={setShowAll} terrain={terrain} range={zones?.range} coverageStyle={coverageStyle} onCoverageStyle={setCoverageStyle} coverageLayer={coverageLayer} onCoverageLayer={setCoverageLayer} referenceName={referenceRx?.name} aggregate={referenceRx ? usesAggregate(liveMap, referenceRx) : false} placementName={selected?.role === 'tx' ? selected.name : undefined} eirpOverageDb={eirpOverageDb} victimNames={placement?.victims.map(v => v.rx.name)} servedNames={placement?.served.map(s => s.name)} />
       <SensorListCard
         sensors={sensors} pairs={pairs} assessments={assessments} selectedId={map.selectedId} onSelect={select} onAdd={addAtCentre}
         onRemove={(id) => setMap((m) => ({ ...m, sensors: removeSensor(m.sensors, id), selectedId: m.selectedId === id ? null : m.selectedId, zonesForRxId: m.zonesForRxId === id ? 'auto' : m.zonesForRxId }))}
@@ -455,11 +463,11 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
 
       <LinkBudgetDrawer state={drawerState} pairs={pairs} assessments={assessments} groundAt={groundAt} onEdit={drawerEdit} open={drawerOpen} onToggle={setDrawerOpen} pin={pin} onPin={drawerPin} size={drawerSize} onResize={setDrawerSize} />
 
-      {showSettings && <LinkSettingsCard inputs={state.inputs} onChange={setShared} map={map} setMap={setMap} />}
+      {showSettings && <LinkSettingsCard inputs={state.inputs} onChange={setShared} map={map} setMap={setMap} settings={settings} updateSettings={updateSettings} />}
 
       {selected && (
         <SelectedSensorCard
-          sensor={selected} map={liveMap} pairs={pairs} assessments={assessments} groundAt={groundAt} defaultFrequencyGhz={state.inputs.frequencyGhz}
+          sensor={selected} map={liveMap} pairs={pairs} assessments={assessments} groundAt={groundAt} defaultFrequencyGhz={state.inputs.frequencyGhz} eirpLimitDbm={eirpLimitDbm}
           zoneInfo={zoneTx && zone ? { txName: zoneTx.name, rxName: zone.rx.name, reason: zone.reason, aglM: zone.rx.aglM, linkedRxIds } : null}
           onChange={(patch) => { updateSensor(selected.id, patch); return undefined; }}
           onRoleChange={(role) => setMap((m) => ({ ...m, sensors: changeRole(m.sensors, selected.id, role) }))}

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import type { LinkObjective } from '../../types';
+import { DEFAULT_CALCULATOR } from '../../data/defaults';
+import type { AppState, LinkObjective } from '../../types';
 import { activeLinkDetails, applyInputEdit, type LinkState } from '../../lib/activeLink';
 import { flatGround } from '../../lib/buildings';
 import { bearingScanLimitM, budgetSteps, calculatorTargetDbm, fresnelClearance, inputSensitivity, limitingClearance, pathDataIssue, solveCalculatorTarget, verifyBearingDistance, type calculatorDetails } from '../../lib/calculatorExtras';
@@ -86,7 +87,7 @@ export function ActivePathNotice({ pair, source }: { pair: Props['link']['pair']
 const reading = (value: number, unit: string) => Number.isFinite(value) ? `${formatNumber(value)} ${unit}` : 'Unavailable';
 const signed = (value: number) => `${value > 0 ? '+' : ''}${formatNumber(value)}`;
 
-type SolveProps = Props & { profileSource?: ProfileSource; solveState: LinkState };
+type SolveProps = Props & { profileSource?: ProfileSource; solveState: LinkState & Pick<AppState, 'calculator'> };
 
 export function SolveTarget({ link, result, details, objective, editInput, profileSource, solveState, open }: SolveProps & { open: boolean }) {
   const { inputs, pair, txGainNote, rxGainNote } = link;
@@ -96,9 +97,13 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
   const [error, setError] = useState('');
   const targetDbm = calculatorTargetDbm(inputs, objective, details.protectedLimitDbm, custom ? marginDb : undefined);
   const groundAt = profileSource?.groundAt;
+  const settings = solveState.calculator ?? DEFAULT_CALCULATOR;
+  const eirpLimitDbm = settings.eirpLimitEnabled ? settings.eirpLimitDbm : undefined;
+  const protectionMarginDb = details.protectionMarginDb;
   const solution = useMemo(() => open ? solveCalculatorTarget(inputs, result, targetDbm,
     pair && groundAt ? { state: solveState, groundAt, objective, pair } : undefined,
-  ) : null, [open, inputs, result, targetDbm, pair, solveState, groundAt, objective]);
+    { objective, protectionMarginDb, eirpLimitDbm },
+  ) : null, [open, inputs, result, targetDbm, pair, solveState, groundAt, objective, protectionMarginDb, eirpLimitDbm]);
   const limitM = pair ? bearingScanLimitM(link, targetDbm) : NaN;
   let scanEnd: LatLon | undefined;
   if (open && pair && Number.isFinite(limitM)) {
@@ -119,9 +124,13 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
     ?? (bearing?.hasPassing ? 'No passing separation extends to the coverage limit'
       : bearing?.terrainUnavailable && !Number.isFinite(bearing.verifiedToM) ? 'Terrain data is unavailable along this bearing'
       : pair && bearing ? 'No verified separation along this bearing meets the target' : 'Unavailable');
-  const apply = (key: NumericInput, value: number, label: string, enabled = true) => (
-    <button type="button" className="ghost" disabled={!enabled || !Number.isFinite(value)}
+  const eirpReason = (overageDb: number) => overageDb > 0 ? `Exceeds the EIRP limit by ${formatNumber(overageDb)} dB` : undefined;
+  const txPowerReason = eirpReason(solution.txPowerEirpOverageDb);
+  const txGainReason = eirpReason(solution.txGainEirpOverageDb);
+  const apply = (key: NumericInput, value: number, label: string, enabled: boolean, reason?: string) => (
+    <button type="button" className="ghost" disabled={!enabled || Boolean(reason) || !Number.isFinite(value)} title={reason}
       aria-label={`Apply ${label}`} onClick={() => {
+        if (!enabled || reason || !Number.isFinite(value)) return;
         if (key === 'distanceM' && pair && groundAt) {
           const status = verifyBearingDistance({ state: solveState, groundAt, objective, pair }, targetDbm, value);
           if (status !== 'passing') {
@@ -143,7 +152,9 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
           }
           const candidate = activeLinkDetails(edited.state, groundAt, pin);
           const power = calculateLink(candidate.inputs, objective).receivedPowerDbm;
-          if (!Number.isFinite(power) || Math.abs(power - targetDbm) > 1e-6) {
+          const meetsTarget = desired ? power >= targetDbm - 1e-6
+            : power < inputs.interferenceThresholdDbm && power <= targetDbm + 1e-6;
+          if (!Number.isFinite(power) || !meetsTarget) {
             setError('The solved value could not be verified against the target.');
             return;
           }
@@ -167,6 +178,7 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
         <h3>{desired ? 'Maximum slant range' : 'Minimum separation'}</h3>
         <strong>{canApplyDistance ? reading(distanceM, 'm') : unavailable}</strong>
         <p className="muted">{pair ? 'Along this bearing' : 'Free-space path'}</p>
+        {canApplyDistance && solution.currentEirpOverageDb > 0 && <p className="field-note warning">Current EIRP is over the limit</p>}
         <RetryPath issue={distanceIssue} tx={pair?.rx} rx={scanEnd} source={profileSource} />
         {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}
       </div>
@@ -175,13 +187,17 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
         <strong>{pathIssue ? pathMessages[pathIssue] : reading(solution.transmitPowerDbm, 'dBm')}</strong>
         <p className="muted">Fixed path losses</p>
         <RetryPath issue={pathIssue} tx={pair?.tx} rx={pair?.rx} source={profileSource} />
-        {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power', !pathIssue)}
+        {solution.powerCappedByEirp && eirpLimitDbm !== undefined && <p className="field-note">Limited by EIRP limit ({formatNumber(eirpLimitDbm)} dBm)</p>}
+        {txPowerReason && <p className="field-note warning">{desired ? 'Infeasible: ' : ''}{txPowerReason}</p>}
+        {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power', !pathIssue, txPowerReason)}
       </div>
       <div className="solve-card">
         <h3>Change in combined Tx + Rx gain</h3>
         <strong>{pathIssue ? pathMessages[pathIssue] : Number.isFinite(solution.gainChangeDb) ? `${signed(solution.gainChangeDb)} dB` : 'Unavailable'}</strong>
         <p className="muted">Fixed path losses</p>
-        {txGainNote ? <p className="muted">Tx gain. {txGainNote}</p> : <div>Tx gain {apply('txGainDbi', inputs.txGainDbi + solution.gainChangeDb, 'gain change to Tx', !pathIssue)}</div>}
+        {txGainNote ? <p className="muted">Tx gain. {txGainNote}</p> : <div>Tx gain {apply('txGainDbi', inputs.txGainDbi + solution.gainChangeDb, 'gain change to Tx', !pathIssue, txGainReason)}
+          {txGainReason && <p className="field-note warning">{txGainReason}</p>}
+        </div>}
         {rxGainNote ? <p className="muted">Rx gain. {rxGainNote}</p> : <div>Rx gain {apply('rxGainDbi', inputs.rxGainDbi + solution.gainChangeDb, 'gain change to Rx', !pathIssue)}</div>}
       </div>
     </div>

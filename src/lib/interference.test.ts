@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { freshDefaultState } from '../data/defaults';
 import type { MapScenario, ScreeningStatus } from '../types';
-import { ZERO_PATTERN_LOSS } from './antenna';
+import { newSectorModel, ZERO_PATTERN_LOSS } from './antenna';
 import { offsetLatLon, SG_REFERENCE } from './geo';
 import { calculateLink } from './rf';
 import { evaluatePairs, receiverSummary, type PairResult } from './sensors';
@@ -26,6 +26,27 @@ describe('transmitter power range', () => {
     const at = (powerDbm: number) => ({ ...p, result: { ...p.result, receivedPowerDbm: p.result.receivedPowerDbm + powerDbm - tx.powerDbm } });
     expect(pairVerdict(at(range.maxDbm), rx, 3)).toBe('Below interference threshold');
     expect(pairVerdict(at(range.maxDbm + 0.01), rx, 3)).toBe('Marginal interference');
+  });
+
+  it('caps power using boresight model gain and cable loss only when the EIRP limit binds', () => {
+    const model = { ...newSectorModel([], 'Sector'), gainDbi: 18 };
+    const radio = { ...tx, gainDbi: 2, cableLossDb: 3, antenna: { ...tx.antenna, modelId: model.id } };
+    const scenario = { ...map, sensors: [radio, rx], antennaModels: [model] };
+    const pairs = [pair(tx.id, -60)];
+    expect(transmitterPowerRange(scenario, tx.id, pairs, 35)).toMatchObject({
+      maxDbm: 20, receiverMaxDbm: 22, limitKind: 'eirp', limitedBy: null,
+    });
+    expect(transmitterPowerRange(scenario, tx.id, pairs, 40)).toEqual(transmitterPowerRange(scenario, tx.id, pairs));
+    expect(transmitterPowerRange(scenario, tx.id, pairs, 40)).toMatchObject({
+      maxDbm: 22, receiverMaxDbm: 22, limitKind: 'threshold', limitedBy: rx.id,
+    });
+  });
+
+  it('retains the served-link minimum when the EIRP ceiling makes it infeasible', () => {
+    const scenario = { ...map, sensors: [{ ...tx, gainDbi: 10, cableLossDb: 0 }, rx] };
+    expect(transmitterPowerRange(scenario, tx.id, [pair(tx.id, -70, true)], 30)).toMatchObject({
+      minDbm: 30, maxDbm: 20, receiverMaxDbm: Infinity, limitKind: 'eirp',
+    });
   });
 
   it('subtracts other aggregate interference in linear power', () => {

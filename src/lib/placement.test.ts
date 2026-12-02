@@ -122,6 +122,9 @@ describe('placement field integration', () => {
     const field = (p: number[]) => Float32Array.from([...p, ...p]);
     const result = placementZones(plan, raster, { jobId: 5, powers: [field([-69, -71, -74, -74, NaN, -74]), field([-70, -70, -81, -80, -70, -70])] });
     expect([...result.classes].slice(0, 6)).toEqual([PLACEMENT.unsafe, PLACEMENT.marginal, PLACEMENT.safe, PLACEMENT.recommended, PLACEMENT.unknown, PLACEMENT.recommended]);
+    const capped = placementZones(plan, raster, { jobId: 5, powers: [field([-69, -71, -74, -74, NaN, -74]), field([-70, -70, -81, -80, -70, -70])] }, true, true);
+    expect([...capped.classes].slice(0, 6)).toEqual([PLACEMENT.unsafe, PLACEMENT.marginal, PLACEMENT.safe, PLACEMENT.safe, PLACEMENT.unknown, PLACEMENT.safe]);
+    expect(capped.outlines.required).toEqual([]);
     raster.values[5] = NaN;
     expect(placementZones(plan, raster, { jobId: 6, powers: [field([-80, -80, -80, -80, -80, -80]), field([-70, -70, -70, -70, -70, -70])] }).classes[5]).toBe(PLACEMENT.unknown);
   });

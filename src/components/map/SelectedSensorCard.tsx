@@ -16,7 +16,8 @@ export const SG_BOUNDS = { minLon: 103.596, minLat: 1.1443, maxLon: 104.4309, ma
 
 const formatDistance = (m: number) => !Number.isFinite(m) ? '—' : m >= 1000 ? `${formatNumber(m / 1000, 2)} km` : `${formatNumber(m, 1)} m`;
 
-export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, zoneInfo, onChange, onRoleChange, onZonesFor, onOpenAntennas, defaultFrequencyGhz }: {
+export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, zoneInfo, onChange, onRoleChange, onZonesFor, onOpenAntennas, defaultFrequencyGhz, eirpLimitDbm }: {
+  eirpLimitDbm?: number;
   onOpenAntennas?: () => void;
   defaultFrequencyGhz: number;
   sensor: Sensor;
@@ -69,7 +70,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
     const target = map.sensors.find((s) => s.id === id);
     if (target) setAntenna({ aimAtId: id, azimuthDeg: normAzimuth(Math.round(bearingDeg(sensor, target) * 10) / 10) });
   };
-  const powerRange = sensor.role === 'tx' ? transmitterPowerRange(map, sensor.id, pairs) : null;
+  const powerRange = sensor.role === 'tx' ? transmitterPowerRange(map, sensor.id, pairs, eirpLimitDbm) : null;
   const roundedMax = powerRange ? Math.floor(powerRange.maxDbm * 10) / 10 : NaN;
   const minDbm = powerRange?.minDbm ?? null;
   const maxDbm = powerRange?.maxDbm ?? Infinity;
@@ -77,6 +78,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
   const roundedBelowMin = minDbm !== null && roundedMax < minDbm;
   const minLabel = minDbm === null ? '−∞' : formatNumber(minDbm, 1);
   const maxLabel = maxDbm === Infinity ? '+∞' : maxDbm === -Infinity ? '−∞' : formatNumber(maxDbm, 1);
+  const bindingEirpLimit = powerRange?.limitKind === 'eirp' ? eirpLimitDbm : undefined;
   const limitingPattern = Number.isFinite(maxDbm) ? pairs.find(p => p.txId === sensor.id && p.rxId === powerRange?.limitedBy)?.pattern : undefined;
 
   return (
@@ -198,8 +200,11 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
               {infeasible
                 ? <p className="field-note danger" role="status">{minDbm === null
                   ? 'No feasible power: other transmitters already reach the receiver limit. Move or retune.'
-                  : `No feasible power: the lowest power that serves its receivers (${minLabel} dBm) is above the highest that protects others (${maxLabel} dBm). Move or retune.`}</p>
+                  : bindingEirpLimit !== undefined
+                    ? `No feasible power: the minimum for its receivers (${minLabel} dBm) exceeds the EIRP limit (${formatNumber(bindingEirpLimit)} dBm boresight, ${maxLabel} dBm Tx power). Move or retune.`
+                    : `No feasible power: the lowest power that serves its receivers (${minLabel} dBm) is above the highest that protects others (${maxLabel} dBm). Move or retune.`}</p>
                 : <p><b>Power range:</b> {minLabel} to {maxLabel} dBm</p>}
+              {bindingEirpLimit !== undefined && <p className="field-note">Limited by EIRP limit ({formatNumber(bindingEirpLimit)} dBm)</p>}
               {powerRange.limitedBy && <p className="field-note">Limited by {name(powerRange.limitedBy)} ({powerRange.limitKind === 'ci' ? 'C/I requirement' : 'protected limit'}){powerRange.maxDbm === -Infinity ? '; other transmitters already reach this limit.' : '.'}</p>}
               {limitingPattern && limitingPattern.totalDb > 30 && <>
                 <p className="field-note warning">This ceiling relies on {formatNumber(limitingPattern.totalDb)} dB of antenna pattern loss; re-pointing either antenna changes it.</p>

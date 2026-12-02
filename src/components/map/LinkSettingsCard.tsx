@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatFrequency, FREQUENCY_SLIDER_MAX, frequencyFromSlider, parseFrequency, sliderFromFrequency } from '../../lib/viewport';
-import type { LinkInputs, MapScenario } from '../../types';
-import { CommitField, NumberField } from '../ui';
+import type { CalculatorSettings, LinkInputs, MapScenario } from '../../types';
+import { CommitField, NumberField, Toggle } from '../ui';
 
 // Labels sit where the logarithmic slider puts each frequency (1 GHz is at 60 %, not the middle).
 const SCALE_MARKS = [{ ghz: 0.001, label: '1 MHz' }, { ghz: 1, label: '1 GHz' }, { ghz: 100, label: '100 GHz' }];
@@ -50,7 +50,7 @@ function FrequencyControl({ frequencyGhz, onChange }: { frequencyGhz: number; on
 }
 
 /** Scenario defaults, shared path losses and interference models. */
-export function LinkSettingsCard({ inputs, onChange, map, setMap }: { inputs: LinkInputs; onChange: <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => void; map: MapScenario; setMap: (update: (map: MapScenario) => MapScenario) => void }) {
+export function LinkSettingsCard({ inputs, onChange, map, setMap, settings, updateSettings }: { settings: CalculatorSettings; updateSettings: (patch: Partial<CalculatorSettings>) => void; inputs: LinkInputs; onChange: <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => void; map: MapScenario; setMap: (update: (map: MapScenario) => MapScenario) => void }) {
   return (
     <section className="map-card link-settings-card" aria-label="Link settings">
       <h3>Link settings</h3>
@@ -60,6 +60,8 @@ export function LinkSettingsCard({ inputs, onChange, map, setMap }: { inputs: Li
         <NumberField label="Environment" unit="dB" min={0} value={inputs.obstructionLossDb} onChange={(v) => onChange('obstructionLossDb', v)} />
         <NumberField label="Other" unit="dB" min={0} value={inputs.otherLossDb} onChange={(v) => onChange('otherLossDb', v)} />
       </div>
+      <Toggle label="EIRP limit (all transmitters, boresight)" checked={settings.eirpLimitEnabled} onChange={eirpLimitEnabled => updateSettings({ eirpLimitEnabled })} />
+      {settings.eirpLimitEnabled && <CommitField preservePrecision label="EIRP limit" value={settings.eirpLimitDbm} unit="dBm" onCommit={value => { updateSettings({ eirpLimitDbm: value }); return undefined; }} />}
       <h4>Interference</h4>
       <CommitField label="Cross-polar discrimination (XPD)" unit="dB" value={map.crossPolarDiscriminationDb} help="XPD falls in cluttered urban paths; 15 dB is a cautious default." onCommit={v => {
         if (v < 0) return 'Cross-polar discrimination cannot be negative.';

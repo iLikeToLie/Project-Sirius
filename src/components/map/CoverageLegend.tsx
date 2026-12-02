@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { LinkObjective } from '../../types';
+import { formatNumber } from '../../lib/rf';
 import { signalColour } from '../../lib/signalColour';
 
 export type CoverageStyle = 'gradient' | 'bands';
@@ -25,7 +26,7 @@ const SHOW_ALL_TIP = [
   'Untick to see only the active objective.',
 ].join('\n');
 
-export function CoverageLegend({ objective, showAll, onShowAll, terrain, range, coverageStyle, onCoverageStyle, coverageLayer, onCoverageLayer, referenceName, aggregate, placementName, victimNames = [], servedNames = [] }: { objective: LinkObjective; showAll: boolean; onShowAll: (show: boolean) => void; terrain: boolean; range?: { lo: number; hi: number }; coverageStyle: CoverageStyle; onCoverageStyle: (style: CoverageStyle) => void; coverageLayer: CoverageLayer; onCoverageLayer: (layer: CoverageLayer) => void; referenceName?: string; aggregate?: boolean; placementName?: string; victimNames?: string[]; servedNames?: string[] }) {
+export function CoverageLegend({ objective, showAll, onShowAll, terrain, range, coverageStyle, onCoverageStyle, coverageLayer, onCoverageLayer, referenceName, aggregate, placementName, eirpOverageDb, victimNames = [], servedNames = [] }: { objective: LinkObjective; showAll: boolean; onShowAll: (show: boolean) => void; terrain: boolean; range?: { lo: number; hi: number }; coverageStyle: CoverageStyle; onCoverageStyle: (style: CoverageStyle) => void; coverageLayer: CoverageLayer; onCoverageLayer: (layer: CoverageLayer) => void; referenceName?: string; aggregate?: boolean; placementName?: string; eirpOverageDb?: number; victimNames?: string[]; servedNames?: string[] }) {
   const ref = useRef<HTMLElement | null>(null);
   // Publish the legend's height so the sensor list above it can shrink to stay clear of it.
   useEffect(() => {
@@ -47,6 +48,8 @@ export function CoverageLegend({ objective, showAll, onShowAll, terrain, range, 
     <div className="legend-head"><b>{placement ? placementName ? `Placement for ${placementName}` : 'Select a transmitter to show safe placement' : total ? referenceName ? `Total interference at ${referenceName}'s settings (${aggregate ? 'aggregate' : 'worst single'})` : 'Add a receiver to show total interference' : terrain ? 'Terrain coverage' : 'Free-space zones'}</b>{!total && !placement && <span>{objective === 'desired' ? 'Desired' : 'Avoidance'}</span>}</div>
     {placement && <>
       <span className="legend-swatches"><i className="swatch swatch-acceptable" /> Recommended <i className="swatch swatch-safe" /> Safe <i className="swatch swatch-weak" /> Marginal <i className="swatch swatch-interference" /> Unsafe <i className="swatch" style={{ background: 'repeating-linear-gradient(45deg, #999 0 2px, transparent 2px 6px)' }} /> Unknown</span>
+      {placementName && eirpOverageDb !== undefined && eirpOverageDb > 0 &&
+        <span>{placementName} is {formatNumber(eirpOverageDb)} dB over the EIRP limit; classes use its current power.</span>}
       <span>Victims: {victimNames.join(', ') || 'None'}</span>
       <span>Served: {servedNames.join(', ') || 'None'}</span>
       <span>Paths are treated as reciprocal; terrain diffraction from the receiver side is an approximation. Grey hatching marks unknown paths or ground.</span>
