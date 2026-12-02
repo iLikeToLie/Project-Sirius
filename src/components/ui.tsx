@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ScreeningStatus } from '../types';
 
 export function StatusBadge({ status }: { status: ScreeningStatus }) {
@@ -68,10 +68,13 @@ export function CommitField({ label, value, unit, onCommit, help, disabled, aria
   const [text, setText] = useState(String(value));
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const edited = useRef(false);
   const displayValue = Number.isFinite(value) ? String(preservePrecision ? value : Number(value.toFixed(2))) : '';
   useEffect(() => { if (!editing) setText(displayValue); }, [displayValue, editing]);
   const commit = () => {
     setEditing(false);
+    if (!edited.current) return;
+    edited.current = false;
     const parsed = text.trim() === '' ? NaN : Number(text);
     const message = Number.isFinite(parsed) ? onCommit(parsed) : 'Enter a number.';
     setError(message ?? '');
@@ -83,8 +86,13 @@ export function CommitField({ label, value, unit, onCommit, help, disabled, aria
       <div className="input-with-unit">
         <input
           type="text" inputMode="decimal" aria-label={ariaLabel} value={text} disabled={disabled} aria-invalid={error ? true : undefined}
-          onFocus={() => setEditing(true)} onChange={(event) => setText(event.target.value)} onBlur={commit}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commit(); } if (event.key === 'Escape') { setEditing(false); setError(''); } }}
+          onFocus={() => setEditing(true)}
+          onChange={(event) => { edited.current = true; setEditing(true); setText(event.target.value); }}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') { event.preventDefault(); commit(); }
+            if (event.key === 'Escape') { edited.current = false; setEditing(false); setText(displayValue); setError(''); }
+          }}
         />
         <b>{unit}</b>
       </div>

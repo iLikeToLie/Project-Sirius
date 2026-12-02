@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatFrequency, FREQUENCY_SLIDER_MAX, frequencyFromSlider, parseFrequency, sliderFromFrequency } from '../../lib/viewport';
 import type { LinkInputs, MapScenario } from '../../types';
 import { CommitField, NumberField } from '../ui';
@@ -10,10 +10,13 @@ function FrequencyControl({ frequencyGhz, onChange }: { frequencyGhz: number; on
   const valid = Number.isFinite(frequencyGhz) && frequencyGhz >= 0.001 && frequencyGhz <= 100;
   const [text, setText] = useState(valid ? formatFrequency(frequencyGhz) : '');
   const [editing, setEditing] = useState(false);
+  const edited = useRef(false);
   const [error, setError] = useState('');
   useEffect(() => { if (!editing && valid) setText(formatFrequency(frequencyGhz)); }, [frequencyGhz, editing, valid]);
   const apply = () => {
     setEditing(false);
+    if (!edited.current) return;
+    edited.current = false;
     const ghz = parseFrequency(text);
     if (!Number.isFinite(ghz) || ghz < 0.001 || ghz > 100) {
       setError('Enter 1 MHz to 100 GHz, e.g. 433 MHz or 5.8 GHz.');
@@ -29,7 +32,9 @@ function FrequencyControl({ frequencyGhz, onChange }: { frequencyGhz: number; on
         <span>Default frequency</span>
         <input
           type="text" value={text} aria-invalid={error ? true : undefined}
-          onFocus={() => setEditing(true)} onChange={(event) => setText(event.target.value)} onBlur={apply}
+          onFocus={() => setEditing(true)}
+          onChange={(event) => { edited.current = true; setEditing(true); setText(event.target.value); }}
+          onBlur={apply}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); apply(); } }}
         />
       </label>

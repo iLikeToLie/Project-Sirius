@@ -1,3 +1,4 @@
+import { Children, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import App, { CalculatorView } from './App';
@@ -9,15 +10,27 @@ import type { GroundAt } from './lib/elevation';
 import { calculateLink, formatNumber } from './lib/rf';
 import { assessAll } from './lib/interference';
 import { SelectedSensorCard } from './components/map/SelectedSensorCard';
+import { SensorChannel } from './components/map/SensorChannel';
+import { LinkSettingsCard } from './components/map/LinkSettingsCard';
+import { CommitField } from './components/ui';
 import { evaluatePairs } from './lib/sensors';
 import type { AppState } from './types';
 
-const { sweepView } = vi.hoisted(() => ({ sweepView: { current: 'calculator' } }));
+const { sweepView, fieldHooks } = vi.hoisted(() => ({
+  sweepView: { current: 'calculator' },
+  fieldHooks: { current: null as null | {
+    useState: typeof import('react').useState;
+    useEffect: typeof import('react').useEffect;
+    useRef: typeof import('react').useRef;
+  } },
+}));
 vi.mock('react', async importOriginal => {
   const react = await importOriginal<typeof import('react')>();
   return {
     ...react,
-    useState: (initial: unknown) => react.useState(initial === 'calculator' ? sweepView.current : initial),
+    useState: (initial: unknown) => (fieldHooks.current?.useState ?? react.useState)(initial === 'calculator' ? sweepView.current : initial),
+    useEffect: (...args: Parameters<typeof react.useEffect>) => (fieldHooks.current?.useEffect ?? react.useEffect)(...args),
+    useRef: (initial: unknown) => (fieldHooks.current?.useRef ?? react.useRef)(initial),
   };
 });
 
@@ -27,6 +40,237 @@ const renderCalculator = (state: AppState, groundAt = flat) => {
   const link = activeLinkDetails(state, groundAt);
   return renderToStaticMarkup(<CalculatorView state={state} link={link} result={calculateLink(link.inputs, state.linkObjective)} setState={noop} setInput={noop} editInput={noop} />);
 };
+
+function findElement<P>(tree: ReactNode, matches: (element: ReactElement<P>) => boolean): ReactElement<P> | undefined {
+  for (const child of Children.toArray(tree)) {
+    if (!isValidElement<P & { children?: ReactNode }>(child)) continue;
+    if (matches(child)) return child;
+    const found = findElement(child.props.children, matches);
+    if (found) return found;
+  }
+}
+
+// Exercise the field's React handlers in Vitest's Node environment.
+function renderInput(render: () => ReactNode) {
+  const slots: unknown[] = [];
+  let index = 0;
+  let changed = false;
+  let effects: (() => void)[] = [];
+  const hooks: NonNullable<typeof fieldHooks.current> = {
+    useState(initial?: unknown) {
+      const slot = index++;
+      if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? initial() : initial;
+      return [slots[slot], (value: unknown) => {
+        const next = typeof value === 'function' ? value(slots[slot]) : value;
+        changed ||= !Object.is(slots[slot], next);
+        slots[slot] = next;
+      }] as never;
+    },
+    useRef(initial: unknown) {
+      const slot = index++;
+      return (slots[slot] ??= { current: initial }) as never;
+    },
+    useEffect(effect, deps) {
+      const slot = index++;
+      const previous = slots[slot] as typeof deps;
+      if (!deps || !previous || deps.some((value, i) => !Object.is(value, previous[i]))) {
+        effects.push(effect);
+        slots[slot] = deps;
+      }
+    },
+  };
+  const input = () => {
+    let tree: ReactNode;
+    do {
+      changed = false;
+      effects = [];
+      index = 0;
+      fieldHooks.current = hooks;
+      try {
+        tree = render();
+      } finally {
+        fieldHooks.current = null;
+      }
+      effects.forEach(effect => effect());
+    } while (changed);
+    return findElement<ComponentProps<'input'>>(tree, element => element.type === 'input')!.props;
+  };
+  return {
+    value: () => input().value,
+    invalid: () => input()['aria-invalid'],
+    focus: () => input().onFocus!({} as never),
+    blur: () => input().onBlur!({} as never),
+    type: (value: string) => input().onChange!({ target: { value } } as never),
+    key: (key: string) => input().onKeyDown!({ key, preventDefault: noop } as never),
+  };
+}
+
+const commitField = (tree: ReactNode, label: string) =>
+  findElement<ComponentProps<typeof CommitField>>(tree, element => element.type === CommitField && element.props.label === label)!.props;
+
+const sensorCard = (state: AppState, sensor = state.map.sensors[0], onChange = vi.fn<ComponentProps<typeof SelectedSensorCard>['onChange']>()) =>
+  SelectedSensorCard({
+    sensor, map: state.map, defaultFrequencyGhz: state.inputs.frequencyGhz, pairs: [], assessments: new Map(),
+    groundAt: flat, zoneInfo: null, onChange, onRoleChange: noop, onZonesFor: noop,
+  });
+
+describe('numeric input commits', () => {
+  const setup = () => {
+    let value = 1.23456;
+    const onCommit = vi.fn((next: number) => { value = next; return undefined; });
+    const field = renderInput(() => CommitField({ label: 'Value', unit: 'm', value, onCommit }));
+    return { field, onCommit, setValue: (next: number) => { value = next; } };
+  };
+
+  it('skips untouched Enter and blur, including after a value changes while unfocused', () => {
+    const { field, onCommit, setValue } = setup();
+    field.focus();
+    field.key('Enter');
+    field.blur();
+    setValue(2.34567);
+    expect(field.value()).toBe('2.35');
+    field.focus();
+    field.blur();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('commits once on Enter then blur and accepts a second edit without refocusing', () => {
+    const { field, onCommit } = setup();
+    field.focus();
+    field.type('2.34567');
+    field.key('Enter');
+    field.blur();
+    expect(onCommit.mock.calls).toEqual([[2.34567]]);
+    field.focus();
+    field.type('3.45678');
+    field.key('Enter');
+    field.type('4.56789');
+    field.blur();
+    expect(onCommit.mock.calls).toEqual([[2.34567], [3.45678], [4.56789]]);
+  });
+
+  it('restores the display on Escape without committing on the following blur', () => {
+    const { field, onCommit } = setup();
+    field.focus();
+    field.type('2');
+    field.key('Escape');
+    expect(field.value()).toBe('1.23');
+    field.blur();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('restores invalid input and keeps the validation error through Enter then blur', () => {
+    const { field, onCommit } = setup();
+    field.focus();
+    field.type('bad input');
+    field.key('Enter');
+    expect(field.value()).toBe('1.23');
+    field.blur();
+    expect(field.invalid()).toBe(true);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('shows precise sensor coordinates and follows an unfocused sensor switch', () => {
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    Object.assign(tx, { lat: 1.29667, lon: 103.855071 });
+    rx.lat = 1.314159;
+    let selected = tx;
+    const onChange = vi.fn((patch: Partial<typeof tx>) => { Object.assign(selected, patch); return undefined; });
+    const latitude = renderInput(() => CommitField(commitField(sensorCard(state, selected, onChange), 'Latitude')));
+    const longitude = renderInput(() => CommitField(commitField(sensorCard(state, selected, onChange), 'Longitude')));
+    expect(latitude.value()).toBe('1.29667');
+    expect(longitude.value()).toBe('103.855071');
+    latitude.focus();
+    latitude.blur();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(tx.lat).toBe(1.29667);
+    latitude.focus();
+    latitude.type('1.296671');
+    latitude.blur();
+    selected = rx;
+    expect(tx.lat).toBe(1.296671);
+    expect(latitude.value()).toBe('1.314159');
+  });
+
+  it('round-trips per-sensor channel frequency and 0.025 MHz bandwidth', () => {
+    const state = freshDefaultState();
+    const [sensor] = state.map.sensors;
+    Object.assign(sensor, { frequencyGhz: 5.812345678, bandwidthMhz: 0.025 });
+    const onChange = vi.fn((patch: Partial<typeof sensor>) => { Object.assign(sensor, patch); return undefined; });
+    const channel = () => SensorChannel({ sensor, model: state.map.rejectionModel, defaultFrequencyGhz: state.inputs.frequencyGhz, onChange });
+    const frequency = renderInput(() => CommitField(commitField(channel(), 'Channel frequency')));
+    const bandwidth = renderInput(() => CommitField(commitField(channel(), 'Channel bandwidth')));
+    expect(frequency.value()).toBe(String(5.812345678 * 1000));
+    expect(bandwidth.value()).toBe('0.025');
+    bandwidth.focus();
+    bandwidth.blur();
+    expect(onChange).not.toHaveBeenCalled();
+    bandwidth.type('0.05');
+    bandwidth.key('Enter');
+    bandwidth.type('0.025');
+    bandwidth.blur();
+    expect(onChange.mock.calls).toEqual([[{ bandwidthMhz: 0.05 }], [{ bandwidthMhz: 0.025 }]]);
+    expect(sensor.bandwidthMhz).toBe(0.025);
+  });
+
+  it('keeps the Aim at target when antenna azimuth is untouched', () => {
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    const model = newSectorModel([], 'Tracking antenna');
+    state.map.antennaModels = [model];
+    Object.assign(tx.antenna, { modelId: model.id, aimAtId: rx.id });
+    const onChange = vi.fn((patch: Partial<typeof tx>) => { Object.assign(tx, patch); return undefined; });
+    const azimuth = renderInput(() => CommitField(commitField(sensorCard(state, tx, onChange), 'Azimuth')));
+    azimuth.focus();
+    azimuth.blur();
+    expect(tx.antenna.aimAtId).toBe(rx.id);
+  });
+
+  it('keeps the linked transmitter in place when Calculator distance is untouched', () => {
+    let state = freshDefaultState();
+    const [tx] = state.map.sensors;
+    tx.lat = 1.29667123;
+    state.map.useTerrainElevation = false;
+    const position = { lat: tx.lat, lon: tx.lon };
+    const editInput: ComponentProps<typeof CalculatorView>['editInput'] = (key, value) => {
+      const edit = applyInputEdit(state, key, value, flat);
+      if (!edit.ok) return edit.reason;
+      state = edit.state;
+    };
+    const distance = renderInput(() => {
+      const link = activeLinkDetails(state, flat);
+      const calculator = CalculatorView({ state, link, result: calculateLink(link.inputs), setState: noop, setInput: noop, editInput });
+      return CommitField(commitField(calculator, 'Tx-to-Rx 3D separation'));
+    });
+    distance.focus();
+    distance.blur();
+    expect(state.map.sensors[0]).toMatchObject(position);
+  });
+
+  it('preserves untouched shared frequency and commits an edit only once', () => {
+    const state = freshDefaultState();
+    state.inputs.frequencyGhz = 5.812345678;
+    const onChange: ComponentProps<typeof LinkSettingsCard>['onChange'] = (key, value) => { state.inputs[key] = value; };
+    const update = vi.fn(onChange);
+    const frequency = renderInput(() => {
+      type Props = { frequencyGhz: number };
+      const settings = LinkSettingsCard({ inputs: state.inputs, map: state.map, setMap: noop, onChange: update });
+      const control = findElement<Props>(settings, element => 'frequencyGhz' in element.props)!;
+      return (control.type as (props: Props) => ReactNode)(control.props);
+    });
+    frequency.focus();
+    frequency.key('Enter');
+    frequency.blur();
+    expect(state.inputs.frequencyGhz).toBe(5.812345678);
+    expect(update).not.toHaveBeenCalled();
+    frequency.focus();
+    frequency.type('433 MHz');
+    frequency.key('Enter');
+    frequency.blur();
+    expect(update.mock.calls).toEqual([['frequencyGhz', 0.433]]);
+  });
+});
 
 describe('Calculator fields', () => {
   it.each(['tx', 'rx'] as const)('locks the %s gain and shows the same model name as the write-through refusal', role => {

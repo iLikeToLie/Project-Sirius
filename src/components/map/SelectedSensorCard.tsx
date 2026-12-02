@@ -98,8 +98,8 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
           <option value={OMNI_MODEL_ID}>Omni</option>
           {map.antennaModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>{onOpenAntennas && <button type="button" className="link-button" onClick={onOpenAntennas}>Edit models in the Antennas tab</button>}</div>
-        <CommitField label="Latitude" unit="°" value={sensor.lat} onCommit={(v) => num('lat', v, (x) => (x < SG_BOUNDS.minLat || x > SG_BOUNDS.maxLat ? 'Keep within the Singapore map area.' : undefined))} />
-        <CommitField label="Longitude" unit="°" value={sensor.lon} onCommit={(v) => num('lon', v, (x) => (x < SG_BOUNDS.minLon || x > SG_BOUNDS.maxLon ? 'Keep within the Singapore map area.' : undefined))} />
+        <CommitField label="Latitude" unit="°" value={sensor.lat} preservePrecision onCommit={(v) => num('lat', v, (x) => (x < SG_BOUNDS.minLat || x > SG_BOUNDS.maxLat ? 'Keep within the Singapore map area.' : undefined))} />
+        <CommitField label="Longitude" unit="°" value={sensor.lon} preservePrecision onCommit={(v) => num('lon', v, (x) => (x < SG_BOUNDS.minLon || x > SG_BOUNDS.maxLon ? 'Keep within the Singapore map area.' : undefined))} />
         <CommitField label="Height above ground" unit="m" value={sensor.aglM} onCommit={(v) => num('aglM', v, nonNegative('Height above ground'))} />
         {model
           ? <div className="field"><span>Antenna gain</span><output aria-label="Antenna gain">{formatNumber(effectiveGainDbi(map, sensor))} dBi</output><small>from {model.name}</small></div>
