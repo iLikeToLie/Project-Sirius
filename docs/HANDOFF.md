@@ -13,6 +13,8 @@ Last updated 10 December 2026. Everything needed to continue this work on anothe
 
 ### Recent work (10 December 2026)
 
+**Working method (user decision, 10 Dec).** Use Codex (via the `codex:codex-rescue` forwarder, sonnet) for implementation and investigation to save Opus tokens. Opus writes short task prompts, reviews diffs briefly and runs the checks Codex cannot (Chromium does not start in Codex's sandbox, so browser scripts run on the Claude side).
+
 **UAT of live 1.17.0.** Seven simulated users ran the live site: the five from 1.15.0 plus a keyboard-only user and a compliance reviewer. Codex (via the `codex:codex-rescue` forwarder) wrote each user's Playwright script and judged the results. Claude ran the scripts, because Chromium cannot start inside Codex's sandbox. Running Codex with `--sandbox danger-full-access` was blocked by auto mode.
 
 After script fixes, 80 of 81 steps passed and 65 recomputed numbers matched. There are nine confirmed bugs (four moderate, five low): one is fixed on this branch (UAT-08), and the other eight are open in `docs/BACKLOG.md` item 14. The most important open one, UAT-09, is a "Possible fixes" power suggestion that ignores the EIRP limit. The two open reports from 1.15.0 (sector wedge not seen; edit lost on quick close) did not reproduce. Reports: `docs/uat-2026-12-10/`.
