@@ -117,6 +117,8 @@ async function open(s, unknown = false) {
   await context.route('https://www.onemap.gov.sg/**', r => r.fulfill({ contentType: 'image/png', body, headers: { 'access-control-allow-origin': '*' } }));
   await context.route('**/dem/**/*.png', r => unknown ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: 'image/png', body }));
   const page = await context.newPage();
+  // Importing asks to replace the current scenario; accept it.
+  page.on('dialog', d => d.accept());
   page.setDefaultTimeout(15000);
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {

@@ -34,6 +34,8 @@ try {
   await context.route('https://www.onemap.gov.sg/**', r => r.fulfill({ contentType: 'image/png', body: basemapBody, headers: { 'access-control-allow-origin': '*' } }));
   await context.route('**/dem/**/*.png', r => r.fulfill({ contentType: 'image/png', body: demBody }));
   const page = await context.newPage();
+  // Importing asks to replace the current scenario; accept it.
+  page.on('dialog', d => d.accept());
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !m.location().url.includes('favicon')) errors.push(`${m.text()} (${m.location().url})`); });
   const url = process.env.E2E_URL ?? 'http://127.0.0.1:5199/friis-rf-calculator/';

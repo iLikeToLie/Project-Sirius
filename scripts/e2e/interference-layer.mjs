@@ -10,6 +10,8 @@ const body = PNG.sync.write(tile);
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  // Importing asks to replace the current scenario; accept it.
+  page.on('dialog', d => d.accept());
   page.on('pageerror', e => errors.push(e.message));
   await page.route('https://www.onemap.gov.sg/**', r => r.fulfill({ contentType: 'image/png', body, headers: { 'access-control-allow-origin': '*' } }));
   await page.route('**/dem/**/*.png', r => r.fulfill({ contentType: 'image/png', body }));
