@@ -339,7 +339,7 @@ describe('SensorMap camera', () => {
     render();
     emit('load');
     render();
-    expect(fitBounds.mock.lastCall?.[1].padding).toEqual({ top: 100, bottom: 298, left: 322, right: 398 });
+    expect(fitBounds.mock.lastCall?.[1].padding).toEqual({ top: 124, bottom: 322, left: 322, right: 398 });
 
     overlays.set('.link-budget-drawer', { offsetTop: 500, offsetHeight: 90 });
     props.replacement += 1;
