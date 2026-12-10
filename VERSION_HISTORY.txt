@@ -898,8 +898,9 @@ Key changes:
 - Fitting the map after an import leaves room for the Link budget drawer,
   the side cards and marker labels (UAT-03).
 - Browser scripts in scripts/e2e brought up to date with 1.15 to 1.17
-  behaviour; 17 of 18 pass. building-tile-recovery still fails (one extra
-  tile request after backoff), as it does on live 1.17.0.
+  behaviour; all 18 pass.
+- A building tile that exhausts its retries is no longer requested again by
+  a later map update; the missing-buildings notice has a Retry button.
 - 620 unit tests pass across 43 files.
 
 Calculation scope and limitations:

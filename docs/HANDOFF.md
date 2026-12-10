@@ -35,7 +35,7 @@ Checks: 612 tests in 43 files, `tsc -b` and `vite build` pass, and a browser che
 **UAT fixes added to 1.17.1 (commits `5a9ef50` to `0273ea2`).** On the user's request, Codex (via `codex:codex-rescue`) fixed the six remaining UAT bugs. Claude reviewed the diff, browser-checked each fix against the local preview, and widened the map-fit label margin after the check showed one label still 2 px under the drawer:
 - UAT-05 tabs pattern; UAT-06 focus after delete; UAT-04 "Check placement at map centre" readout; UAT-07 dashed gain curves and full preview; UAT-01 wrapping phone scenario names; UAT-03 map fit measures the drawer, cards and labels.
 - 620 unit tests in 43 files; `tsc -b` and `vite build` pass.
-- Browser scripts: 12 of 18 were failing on both live 1.17.0 and the branch, mostly because import now asks to replace the scenario and Playwright dismissed the dialog. They are updated, and 17 of 18 now pass. `building-tile-recovery.mjs` still fails: a failed building tile is requested once more after backoff (7 requests, script expects 6), on live too. See backlog item 14.
+- Browser scripts: 12 of 18 were failing on both live 1.17.0 and the branch, mostly because import now asks to replace the scenario and Playwright dismissed the dialog. They are updated, and 17 of 18 now pass. `building-tile-recovery.mjs` then exposed a real quirk (a failed building tile was requested again by a later load); Codex fixed it in `useBuildingTiles.ts` and added a Retry button to the missing-buildings notice. All 18 scripts pass.
 - Observation for the user: the receiver card shows only the first three fixes (power, channel, polarization), so separation advice is not visible when those three exist.
 
 ### Earlier work (2 December 2026)
