@@ -1,19 +1,46 @@
 # Handoff — Friis RF calculator / Link workspace
 
-Last updated 2 December 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
+Last updated 10 December 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
 
 ## Where things stand
 
 | Item | State |
 |---|---|
 | Repository | `github.com/iLikeToLie/Project-Sirius` (renamed from `friis-rf-calculator`; GitHub forwards the old repo URL). |
-| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). Web **1.15.1** (UAT bug fixes) was pushed directly to `main` (`ae7eefe`) and is live. |
-| Branch to work from | **`claude/web-1.17.0`** for web **1.17.0** (pull request to `main`). `main` is at web 1.16.0 (live). |
-| Tests | 475 unit tests across 38 files on `main` (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
+| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). Web **1.15.1** (UAT bug fixes) was pushed directly to `main` (`ae7eefe`) and is live. Web **1.16.0** and **1.17.0** (PR #21, `8ef6cb5`) are merged and live; the live page reported version 1.17.0 on 10 December. |
+| Branch to work from | **`claude/epic-franklin-vhndjg`**. It is `main` (web 1.17.0) plus web **1.17.1** (the 10 December wording pass and UAT fixes; PR #22 open against `main`, not merged, not live). Next planned release: web 1.18.0 (backlog item 13). |
+| Tests | 620 unit tests across 43 files on the session branch (1.17.1) and 608 across 42 on `main` (`node_modules/.bin/vitest run --dir src`, 10 December; the 614 recorded for 1.17.0 on 2 December was wrong). Earlier: 475 unit tests across 38 files (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
 
-### Recent work (2 December 2026)
+### Recent work (10 December 2026)
 
-**Web 1.17.0: workflow, beginners and mobile (pull request).** This release is on the new branch `claude/web-1.17.0`. It followed the same process: Opus planned it and Codex gpt-6.2-sol (medium) implemented five gated tasks.
+**Working method (user decision, 10 Dec).** Use Codex (via the `codex:codex-rescue` forwarder, sonnet) for implementation and investigation to save Opus tokens. Opus writes short task prompts, reviews diffs briefly and runs the checks Codex cannot (Chromium does not start in Codex's sandbox, so browser scripts run on the Claude side).
+
+**UAT of live 1.17.0.** Seven simulated users ran the live site: the five from 1.15.0 plus a keyboard-only user and a compliance reviewer. Codex (via the `codex:codex-rescue` forwarder) wrote each user's Playwright script and judged the results. Claude ran the scripts, because Chromium cannot start inside Codex's sandbox. Running Codex with `--sandbox danger-full-access` was blocked by auto mode.
+
+After script fixes, 80 of 81 steps passed and 65 recomputed numbers matched. There are nine confirmed bugs (four moderate, five low): one is fixed on this branch (UAT-08), and the other eight are open in `docs/BACKLOG.md` item 14. The most important open one, UAT-09, is a "Possible fixes" power suggestion that ignores the EIRP limit. The two open reports from 1.15.0 (sector wedge not seen; edit lost on quick close) did not reproduce. Reports: `docs/uat-2026-12-10/`.
+
+**Wording pass (humanizer).** The user asked for the in-app text to be cleaned up with the humanizer skill (blader/humanizer v4.0.0, read from GitHub; the plugin was not installed). Two commits on `claude/epic-franklin-vhndjg` (`bad2815`, `a974b38`) do the following:
+- rewrite the sentences that the UAT users flagged: objective notes, interference matrix caption, Link settings note, mask Offset help, confirm prompts, Solve EIRP warnings, power-range minimum, Tilt toward target and the EIRP glossary entry;
+- correct the Guide's account of how Solve applies the EIRP limit;
+- lead the Guide with what the app does, and split its two longest items.
+
+**Web 1.17.1 (commit `57892d3`, on the session branch, not merged).** The user approved fixing label groups 1 and 2 and keeping group 3 (standard RF terms such as BORESIGHT EIRP and CLEARANCE AS % OF F1). It contains:
+- UAT-09: "Possible fixes" now caps the power suggestion at the EIRP limit when the limit is on (`mitigations()` takes the limit; the Link workspace card and matrix pass it);
+- UAT-02: the status badge reads "Waiting for data" while terrain or building data loads, not "Invalid input";
+- clearance codes shown as words ("Clear line of sight" and so on) in the sensor card and drawer;
+- "Set to max" shows its value; "Pol. loss" and "Obstr. loss" spelled out; "Simple (ACR)" is now "Single ACR value".
+
+Checks: 612 tests in 43 files, `tsc -b` and `vite build` pass, and a browser check of the local preview showed the new text. The two e2e scripts whose "Set to max" selectors changed (`interference-avoidance.mjs`, `interference-workspace.mjs`) still fail for older reasons: the first compares against a stale local `main`, and the second times out on a "Link" tab and fails the same way against live 1.17.0. Both scripts need updating.
+
+**UAT fixes added to 1.17.1 (commits `5a9ef50` to `0273ea2`).** On the user's request, Codex (via `codex:codex-rescue`) fixed the six remaining UAT bugs. Claude reviewed the diff, browser-checked each fix against the local preview, and widened the map-fit label margin after the check showed one label still 2 px under the drawer:
+- UAT-05 tabs pattern; UAT-06 focus after delete; UAT-04 "Check placement at map centre" readout; UAT-07 dashed gain curves and full preview; UAT-01 wrapping phone scenario names; UAT-03 map fit measures the drawer, cards and labels.
+- 620 unit tests in 43 files; `tsc -b` and `vite build` pass.
+- Browser scripts: 12 of 18 were failing on both live 1.17.0 and the branch, mostly because import now asks to replace the scenario and Playwright dismissed the dialog. They are updated, and 17 of 18 now pass. `building-tile-recovery.mjs` then exposed a real quirk (a failed building tile was requested again by a later load); Codex fixed it in `useBuildingTiles.ts` and added a Retry button to the missing-buildings notice. All 18 scripts pass.
+- Observation for the user: the receiver card shows only the first three fixes (power, channel, polarization), so separation advice is not visible when those three exist.
+
+### Earlier work (2 December 2026)
+
+**Web 1.17.0: workflow, beginners and mobile (merged, PR #21, live).** This release was built on `claude/web-1.17.0`. It followed the same process: Opus planned it and Codex gpt-6.2-sol (medium) implemented five gated tasks.
 
 One review decision: T5 hid the Terrain Range overlay until a matching result arrived, which would blank it during every drag. Opus restored the reprojection, because it is deliberate and transient. Codex's worker recovery and Retry stay.
 

@@ -7,7 +7,7 @@ import { calculateLink, formatNumber } from '../../lib/rf';
 import { groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, separationM, sharedManualLossDb, type PairResult } from '../../lib/sensors';
 import { rankInterferers, type ReceiverAssessment } from '../../lib/interference';
 import type { AppState, LinkInputs } from '../../types';
-import { CommitField, Metric, NumberField, StatusBadge, statusTone } from '../ui';
+import { clearanceText, CommitField, Metric, NumberField, StatusBadge, statusTone } from '../ui';
 import { PathProfileChart } from './PathProfileChart';
 import { RxMeterStack } from './RxMeterStack';
 import { SharedLossChip } from './LinkSettingsCard';
@@ -178,12 +178,12 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
           }}>{v === 'budget' ? 'Link budget' : 'Matrix'}</button>)}
       </div>}
       {open && view === 'matrix' && <div id="drawer-panel-matrix" role="tabpanel" aria-labelledby="drawer-tab-matrix" className="drawer-matrix-panel" tabIndex={0}>
-        <InterferenceMatrix map={map} pairs={pairs} assessments={assessments} onPin={pinMatrixCell} />
+        <InterferenceMatrix map={map} pairs={pairs} assessments={assessments} onPin={pinMatrixCell} eirpLimitDbm={state.calculator?.eirpLimitEnabled ? state.calculator.eirpLimitDbm : undefined} />
       </div>}
       {open && view === 'budget' && (
         <div className="drawer-body" id="drawer-panel-budget" role="tabpanel" aria-labelledby="drawer-tab-budget">
           <div className="drawer-inputs">
-            <p className="field-note"><b>{objective === 'desired' ? 'Desired communication' : 'Interference avoidance'}.</b> {objective === 'desired' ? 'Tx and Rx should communicate. Received power above sensitivity with the required fade margin is desirable.' : 'Tx and Rx should remain isolated. Received power below the interference threshold is desirable.'}</p>
+            <p className="field-note"><b>{objective === 'desired' ? 'Desired communication' : 'Interference avoidance'}.</b> {objective === 'desired' ? 'Tx and Rx should communicate: received power should reach sensitivity plus the fade margin target.' : 'Tx and Rx should stay isolated: received power should stay below the interference threshold minus the protection margin.'}</p>
             {(links.length > 1 || displayedPair?.intended === false || interferers) && (
               <label className="field link-pin"><span>Showing link from</span>
                 <select value={pin?.rxId === pair.rx.id && pin.txId === pair.tx.id ? pair.tx.id : ''} onChange={(e) => selectLink(e.target.value)}>
@@ -206,7 +206,7 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
               <NumberField label="Rx antenna gain" unit="dBi" value={inputs.rxGainDbi} onChange={num('rxGainDbi')} />
               <NumberField label="Tx cable & connector loss" unit="dB" min={0} value={inputs.txLossDb} onChange={num('txLossDb')} />
               <NumberField label="Rx cable & connector loss" unit="dB" min={0} value={inputs.rxLossDb} onChange={num('rxLossDb')} />
-              <NumberField label="Polarization mismatch" unit="dB" min={0} value={inputs.polarizationLossDb} onChange={num('polarizationLossDb')} help="Extra loss on every pair; per-sensor mismatch is added on top." />
+              <NumberField label="Polarization mismatch" unit="dB" min={0} value={inputs.polarizationLossDb} onChange={num('polarizationLossDb')} help="Applied to every pair. Any per-sensor mismatch is added on top." />
               <NumberField label="Obstruction / environment" unit="dB" min={0} value={inputs.obstructionLossDb} onChange={num('obstructionLossDb')} />
               <NumberField label="Other miscellaneous loss" unit="dB" min={0} value={state.inputs.otherLossDb} onChange={num('otherLossDb')} />
               <NumberField label="Receiver sensitivity" unit="dBm" value={inputs.sensitivityDbm} onChange={num('sensitivityDbm')} />
@@ -220,7 +220,7 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
               <Metric label="Interference margin" value={formatNumber(result.interferenceMarginDb)} unit="dB" note="Threshold minus received power" />
               {objective === 'avoidance' && <Metric label="Protected margin" value={known ? formatNumber(assessment.limitDbm - result.receivedPowerDbm) : 'Unknown'} unit="dB" note="Protected limit minus received power" />}
               <Metric label="Free-space path loss" value={formatNumber(result.fsplDb)} unit="dB" />
-              <Metric label="Diffraction loss" value={map.propagationModel === 'terrain' ? formatNumber(propagation.lossDb) : 'off'} unit={map.propagationModel === 'terrain' ? 'dB' : ''} note={map.propagationModel === 'terrain' ? `Clearance: ${propagation.clearance}${buildingsOf(groundAt) ? ' · terrain and buildings' : ''}` : 'Free-space model'} />
+              <Metric label="Diffraction loss" value={map.propagationModel === 'terrain' ? formatNumber(propagation.lossDb) : 'off'} unit={map.propagationModel === 'terrain' ? 'dB' : ''} note={map.propagationModel === 'terrain' ? `${clearanceText(propagation.clearance)}${buildingsOf(groundAt) ? ' (terrain and buildings)' : ''}` : 'Free-space model'} />
               {model.rejectionDb > 0 && <Metric label="Frequency rejection" value={formatNumber(model.rejectionDb)} unit="dB" />}
               <Metric label="Per-sensor polarization mismatch" value={formatNumber(model.polarizationDb)} unit="dB" note={`${pair.tx.polarization} → ${pair.rx.polarization}`} />
               <Metric label="Antenna pattern loss" value={formatNumber(model.pattern.totalDb)} unit="dB" note={patternNote(model.pattern)} />

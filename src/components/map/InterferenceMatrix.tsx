@@ -7,8 +7,9 @@ import type { PairResult } from '../../lib/sensors';
 import { statusTone } from '../ui';
 
 /** Pair margins use the same assessments as the map; totals remain receiver-level. */
-export const InterferenceMatrix = memo(function InterferenceMatrix({ map, pairs, assessments, onPin }: {
+export const InterferenceMatrix = memo(function InterferenceMatrix({ map, pairs, assessments, onPin, eirpLimitDbm }: {
   map: MapScenario;
+  eirpLimitDbm?: number;
   pairs: PairResult[];
   assessments: Map<string, ReceiverAssessment>;
   onPin: (pin: LinkPin) => void;
@@ -18,12 +19,12 @@ export const InterferenceMatrix = memo(function InterferenceMatrix({ map, pairs,
   const receivers = sensors.filter(s => s.role === 'rx');
   const firstFix = new Map(receivers.map(rx => {
     const a = assessments.get(rx.id);
-    return [rx.id, a ? mitigations(map, a, pairs)[0]?.text : undefined];
+    return [rx.id, a ? mitigations(map, a, pairs, eirpLimitDbm)[0]?.text : undefined];
   }));
   return (
     <div className="interference-matrix">
       <table>
-        <caption>Interference matrix — desired: fade-adjusted link margin; interferer: protected margin. Select a cell to inspect its link budget.</caption>
+        <caption>Interference matrix. A desired link shows its margin over sensitivity plus the fade target; an interferer shows its margin below the protected limit. Select a cell to see its link budget.</caption>
         <thead><tr><th scope="col">Transmitter / Receiver</th>{receivers.map(rx => <th key={rx.id} scope="col">{rx.name}</th>)}</tr></thead>
         <tbody>{transmitters.map(tx => (
           <tr key={tx.id}><th scope="row">{tx.name}</th>{receivers.map(rx => {

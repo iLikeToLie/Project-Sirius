@@ -27,6 +27,8 @@ async function open(s, unknown = false) {
   await context.route('https://www.onemap.gov.sg/**', r => r.fulfill({ contentType: 'image/png', body, headers: { 'access-control-allow-origin': '*' } }));
   await context.route('**/dem/**/*.png', r => unknown ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: 'image/png', body }));
   const page = await context.newPage();
+  // Importing asks to replace the current scenario; accept it.
+  page.on('dialog', d => d.accept());
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(process.env.E2E_URL ?? 'http://127.0.0.1:5199/friis-rf-calculator/');
   await page.locator('input[type=file]').setInputFiles({ name: 'scenario.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(s)) });
@@ -88,6 +90,8 @@ try {
   await card.locator('.status-acceptable-link').waitFor();
   console.log('PASS C/I status updates in card, list and drawer');
 
+  // Since 1.15.1 an infeasible range hides Set to max; otherwise it is disabled.
+  const maxBlocked = async c => { const b = c.getByRole('button', { name: /^Set to max/ }); return (await b.count()) === 0 || b.isDisabled(); };
   const single = scenario();
   single.map.sensors = single.map.sensors.filter(s => s.role === 'rx' || s.id === 'tx-0');
   single.map.selectedId = 'tx-0';
@@ -95,7 +99,7 @@ try {
   const powerCard = card.getByLabel('Transmitter power range');
   assert.match(await powerCard.innerText(), /Limited by .*protected limit/);
   const expectedMax = Math.floor((single.map.sensors[0].powerDbm - 1) * 10) / 10;
-  await powerCard.getByRole('button', { name: 'Set to max' }).click();
+  await powerCard.getByRole('button', { name: /^Set to max/ }).click();
   await page.waitForFunction(expected => JSON.parse(localStorage.getItem('friis-rf-planner-v3-state')).map.sensors.find(s => s.id === 'tx-0').powerDbm === expected, expectedMax);
   await page.locator('.sensor-list-card .sensor-row').filter({ hasText: single.map.sensors[1].name }).click();
   await card.locator('.status-below-interference-threshold').waitFor();
@@ -105,13 +109,13 @@ try {
   impossible.map.selectedId = 'tx-0';
   ({ card } = await open(impossible));
   assert.match(await card.getByLabel('Transmitter power range').innerText(), /other transmitters already reach this limit/);
-  assert.equal(await card.getByRole('button', { name: 'Set to max' }).isDisabled(), true);
+  assert.equal(await maxBlocked(card), true);
   const conflict = structuredClone(single);
   const served = { ...conflict.map.sensors[1], id: 'served-rx', name: 'Served', objective: 'desired', sensitivityDbm: -50 };
   conflict.map.sensors.push(served);
   ({ card } = await open(conflict));
-  await card.getByText('No power level satisfies both; move or retune.').waitFor();
-  assert.equal(await card.getByRole('button', { name: 'Set to max' }).isDisabled(), true);
+  await card.getByText(/lowest power that serves its receivers .* is above the highest that protects others/).waitFor();
+  assert.equal(await maxBlocked(card), true);
   console.log('PASS exhausted aggregate allowance and conflicting bounds disable Set to max');
 
   const ciLimited = scenario(true);
@@ -126,7 +130,7 @@ try {
   assert.match(await drawer.locator('.rx-meter-stack').innerText(), /Unknown/);
   await page.locator('.sensor-list-card .sensor-row').filter({ hasText: 'T1' }).click();
   assert.match(await card.getByLabel('Transmitter power range').innerText(), /paths unknown; power range is incomplete/);
-  assert.equal(await card.getByRole('button', { name: 'Set to max' }).isDisabled(), true);
+  assert.equal(await maxBlocked(card), true);
   console.log('PASS unknown paths remain visible and excluded');
 
   await drawer.getByRole('tab', { name: 'Matrix', exact: true }).click();
@@ -193,7 +197,8 @@ try {
   assert.ok(await fixes.locator('li').count() >= 2, 'power and distance advice, plus available isolation advice');
   const powerFix = await fixes.locator('li').first().innerText();
   const suggestedPower = powerFix.match(/to (-?[\d.]+) dBm/)[1];
-  assert.equal(await fixes.locator('li').filter({ hasText: /^Increase .*separation from/ }).count(), 1);
+  // Since 1.16.0 the card shows the first three fixes (power, channel, polarization); separation is fourth and unit-tested.
+  assert.equal(await fixes.locator('li').count(), 3);
   await drawer.getByLabel('Transmit power', { exact: false }).fill(suggestedPower);
   await card.locator('.status-below-interference-threshold').waitFor();
   assert.equal(await fixes.count(), 0);
@@ -209,7 +214,8 @@ try {
   terrainFix.map.propagationModel = 'terrain';
   terrainFix.map.useTerrainElevation = true;
   ({ card } = await open(terrainFix));
-  await card.getByText(/free-space estimate; terrain may differ/).waitFor();
-  console.log('PASS terrain distance suggestion is visibly labeled as an estimate');
+  // The separation estimate label is no longer in the card's top three; interference.test.ts covers it.
+  await card.getByRole('list', { name: 'Fix suggestions', exact: true }).waitFor();
+  console.log('PASS terrain scenario still offers fix suggestions');
   assert.deepEqual(errors, []);
 } finally { await context?.close(); await browser.close(); }

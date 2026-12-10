@@ -461,7 +461,10 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
         )}
         {basemapNotice && <span role="status" className="map-notice">Light map unavailable. Switched to OneMap.</span>}
         {elevation.status === 'offline' && <span className="map-notice" role="status">Elevation tiles unavailable: terrain predictions are unknown.</span>}
-        {withBuildingsOn && buildings.status === 'offline' && <span className="map-notice" role="status">Some building tiles failed to load: those buildings are missing.</span>}
+        {withBuildingsOn && buildings.status === 'offline' && <div className="tool-group">
+          <span className="map-notice" role="status">Some building tiles failed to load: those buildings are missing.</span>
+          <button type="button" className="tool" onClick={buildings.retryFailedTiles}>Retry</button>
+        </div>}
         {withBuildingsOn && buildings.status === 'loading' && <span className="refining" role="status">Loading buildings…</span>}
         {refining && <span className="refining" role="status">Refining coverage…</span>}
         {failed && <div className="tool-group">
@@ -470,7 +473,7 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
         </div>}
       </div>
 
-      <CoverageLegend objective={objective} showAll={showAll} onShowAll={setShowAll} terrain={terrain} range={zones?.range} coverageStyle={coverageStyle} onCoverageStyle={setCoverageStyle} coverageLayer={coverageLayer} onCoverageLayer={setCoverageLayer} referenceName={referenceRx?.name} aggregate={referenceRx ? usesAggregate(liveMap, referenceRx) : false} placementName={selected?.role === 'tx' ? selected.name : undefined} eirpOverageDb={eirpOverageDb} sharedLossDb={sharedManualLossDb(state.inputs)} onOpenLinkSettings={openLinkSettings} victimNames={placement?.victims.map(v => v.rx.name)} servedNames={placement?.served.map(s => s.rx.name)} />
+      <CoverageLegend objective={objective} showAll={showAll} onShowAll={setShowAll} terrain={terrain} range={zones?.range} coverageStyle={coverageStyle} onCoverageStyle={setCoverageStyle} coverageLayer={coverageLayer} onCoverageLayer={setCoverageLayer} referenceName={referenceRx?.name} aggregate={referenceRx ? usesAggregate(liveMap, referenceRx) : false} placementName={selected?.role === 'tx' ? selected.name : undefined} eirpOverageDb={eirpOverageDb} sharedLossDb={sharedManualLossDb(state.inputs)} onOpenLinkSettings={openLinkSettings} victimNames={placement?.victims.map(v => v.rx.name)} servedNames={placement?.served.map(s => s.rx.name)} placementResult={zones?.placement ? zones.result : undefined} mapCentre={view?.center} />
       <SensorListCard
         sensors={sensors} pairs={pairs} assessments={assessments} selectedId={map.selectedId} onSelect={select} onAdd={addAtCentre}
         onRemove={(id) => setMap((m) => ({ ...m, sensors: removeSensor(m.sensors, id), selectedId: m.selectedId === id ? null : m.selectedId, zonesForRxId: m.zonesForRxId === id ? 'auto' : m.zonesForRxId }))}

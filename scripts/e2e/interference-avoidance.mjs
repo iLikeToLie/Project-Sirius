@@ -51,7 +51,8 @@ try {
   legacy.map.sensors.forEach(sensor => { sensor.desiredTxIds = sensor.intendedTxId === 'auto' ? 'auto' : [sensor.intendedTxId]; delete sensor.intendedTxId; });
   const migrated = state.validateImport(legacy);
   assert.ok(migrated);
-  assert.equal(migrated.schemaVersion, 7);
+  // Migration lands on the current schema, whatever its number.
+  assert.equal(migrated.schemaVersion, state.validateImport(fixture).schemaVersion);
   assert.equal(migrated.map.protectionMarginDb, 3);
   assert.equal(migrated.map.aggregateInterference, 'objective');
   const oldPairs = baseline.evaluatePairs(migrated.map, migrated.inputs, () => 0);
@@ -117,6 +118,8 @@ async function open(s, unknown = false) {
   await context.route('https://www.onemap.gov.sg/**', r => r.fulfill({ contentType: 'image/png', body, headers: { 'access-control-allow-origin': '*' } }));
   await context.route('**/dem/**/*.png', r => unknown ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: 'image/png', body }));
   const page = await context.newPage();
+  // Importing asks to replace the current scenario; accept it.
+  page.on('dialog', d => d.accept());
   page.setDefaultTimeout(15000);
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
@@ -152,7 +155,7 @@ try {
   legacy.map.sensors.forEach(s => { s.desiredTxIds = s.intendedTxId === 'auto' ? 'auto' : [s.intendedTxId]; delete s.intendedTxId; });
   let { page, card, drawer } = await open(legacy);
   const restored = await saved(page);
-  assert.equal(restored.schemaVersion, 7);
+  assert.equal(restored.schemaVersion, modules.state.validateImport(fixture).schemaVersion);
   assert.equal(restored.map.protectionMarginDb, 3);
   assert.equal(restored.map.aggregateInterference, 'objective');
   assert.ok(restored.map.sensors.every(s => s.polarization === 'V' && s.frequencyGhz === 'default'));
@@ -186,7 +189,7 @@ try {
   single.map.sensors[1].objective = 'avoidance'; single.map.selectedId = single.map.sensors[0].id;
   ({ page, card } = await open(single));
   const range = modules.interference.transmitterPowerRange(single.map, single.map.selectedId, modules.sensors.evaluatePairs(single.map, single.inputs, () => 0));
-  await card.getByRole('button', { name: 'Set to max', exact: true }).click();
+  await card.getByRole('button', { name: /^Set to max/ }).click();
   const expected = Math.floor(range.maxDbm * 10) / 10;
   await page.waitForFunction(({ k, expected }) => JSON.parse(localStorage.getItem(k)).map.sensors[0].powerDbm === expected, { k: key, expected });
   await page.locator('.sensor-row').filter({ hasText: 'R1' }).click();
@@ -195,11 +198,12 @@ try {
 
   const fixed = scenario(); fixed.map.aggregateInterference = 'never'; fixed.map.selectedId = 'tx-0';
   ({ page, card } = await open(fixed));
-  assert.equal(await card.getByRole('button', { name: 'Set to max', exact: true }).isDisabled(), true);
+  // Since 1.15.1 an infeasible range hides Set to max rather than disabling it.
+  { const b = card.getByRole('button', { name: /^Set to max/ }); assert.equal((await b.count()) === 0 || await b.isDisabled(), true); }
   assert.match(await card.getByLabel('Transmitter power range').innerText(), /other transmitters already reach/);
   const zero = structuredClone(single); zero.map.sensors[1].protectionMarginDb = 0;
   ({ page, card } = await open(zero));
-  await card.getByRole('button', { name: 'Set to max', exact: true }).click();
+  await card.getByRole('button', { name: /^Set to max/ }).click();
   await page.locator('.sensor-row').filter({ hasText: 'R1' }).click();
   await card.locator('.status-below-interference-threshold').waitFor();
   pass('review fixes UI', 'fixed worst-single violation disables Set to max; zero-margin maximum clears threshold');

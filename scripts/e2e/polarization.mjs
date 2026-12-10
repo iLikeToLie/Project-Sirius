@@ -14,6 +14,8 @@ fixture.map.sensors[1].name = 'R1';
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  // Importing asks to replace the current scenario; accept it.
+  page.on('dialog', d => d.accept());
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
     window.fieldRequests = [];

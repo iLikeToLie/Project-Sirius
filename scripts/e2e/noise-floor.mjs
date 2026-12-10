@@ -12,6 +12,8 @@ const fixture = JSON.parse(readFileSync(new URL('./fixtures/v4-single-link.json'
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  // Importing asks to replace the current scenario; accept it.
+  page.on('dialog', d => d.accept());
   page.on('pageerror', e => errors.push(e.message));
   await page.route('https://www.onemap.gov.sg/**', r => r.fulfill({ contentType: 'image/png', body, headers: { 'access-control-allow-origin': '*' } }));
   await page.route('**/dem/**/*.png', r => r.fulfill({ contentType: 'image/png', body }));
@@ -46,7 +48,8 @@ try {
   await panel.getByText('-100.0 dBm', { exact: true }).waitFor();
   state = await saved();
   assert.equal(state.map.sensors[1].interferenceThresholdDbm, expectedDefault, 'editing derivation does not apply it');
-  assert.equal('noiseFigureDb' in state.map.sensors[1], false);
+  // Since 1.14.0 the noise figure is saved per sensor; I/N stays local to the card.
+  assert.equal(state.map.sensors[1].noiseFigureDb, 8);
   assert.equal('interferenceToNoiseDb' in state.map.sensors[1], false);
   const beforeApply = structuredClone(state);
   await apply.click();
@@ -58,7 +61,7 @@ try {
   await open();
   assert.equal(await panel.getAttribute('open'), null);
   await panel.locator('summary').click();
-  assert.equal(await panel.getByLabel('Noise figure', { exact: false }).inputValue(), '6');
+  assert.equal(await panel.getByLabel('Noise figure', { exact: false }).inputValue(), '8', 'noise figure is saved per sensor');
   assert.equal(await panel.getByLabel('I/N', { exact: false }).inputValue(), '-6');
   assert.equal((await saved()).map.sensors[1].interferenceThresholdDbm, expectedCustom, 'applied threshold survives reload');
   await page.locator('.sensor-row').filter({ hasText: 'Rooftop TX-01' }).click();

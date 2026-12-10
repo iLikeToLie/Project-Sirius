@@ -8,7 +8,7 @@ export function RejectionMaskEditor({ mask, onChange, preservePrecision }: { mas
     : onChange(mask);
   const stepEdit = (i: number, key: keyof RejectionStep, value: number) => updateMask(mask.map((s, j) => j === i ? { ...s, [key]: value } : s));
   return <div aria-label="Rejection mask">
-    <p className="field-note">Offset = absolute separation between the Tx and Rx channel centres (MHz). Overlapping channels use in-band overlap instead; below the first offset, the first rejection applies.</p>
+    <p className="field-note">Offset is the gap in MHz between the Tx and Rx channel centres. Overlapping channels use the in-band overlap instead. Offsets below the first step use its rejection.</p>
     {mask.map((step, i) => <div key={i} className="mask-step">
       <div className="form-grid two">
         <CommitField preservePrecision={preservePrecision} label={`Offset ${i + 1}`} unit="MHz" value={step.offsetMhz} onCommit={v => stepEdit(i, 'offsetMhz', v)} />

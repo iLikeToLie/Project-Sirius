@@ -94,7 +94,8 @@ try {
   assert.equal(await card.getByRole('tab').count(), 0);
   await card.getByRole('button', { name: 'Expand sensor', exact: true }).click();
   await page.getByRole('button', { name: 'Hide panels', exact: true }).click();
-  assert.equal(await page.locator('.map-card:visible').count(), 0);
+  // Cards fade out over 160 ms; wait for the fade instead of checking mid-transition.
+  await page.waitForFunction(() => [...document.querySelectorAll('.map-card')].every(el => { const st = getComputedStyle(el); return st.display === 'none' || st.visibility === 'hidden'; }));
   await page.getByRole('button', { name: 'Show panels', exact: true }).click();
   const centre = async locator => { const b = await locator.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
   const rx = page.locator('.sensor-marker.role-rx'), tx = page.locator('.sensor-marker.role-tx');

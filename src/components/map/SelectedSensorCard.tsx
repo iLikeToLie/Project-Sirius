@@ -8,10 +8,12 @@ import { BUILDING_KIND_LABEL, buildingsOf } from '../../lib/buildings';
 import { SG_BOUNDS } from '../../lib/geo';
 import type { GroundAt } from '../../lib/elevation';
 import type { MapScenario, Sensor, SensorRole } from '../../types';
-import { CommitField, StatusBadge } from '../ui';
+import { clearanceText, CommitField, StatusBadge } from '../ui';
 import { downtiltError, TiltTowardTarget } from '../TiltTowardTarget';
 import { SensorChannel } from './SensorChannel';
 import { DEFAULT_RECEIVER_NOISE_FIGURE_DB, noiseFloorDbm } from '../../lib/isolation';
+
+const DETAIL_TABS = ['Sensor', 'Link', 'Coverage'] as const;
 
 const formatDistance = (m: number) => !Number.isFinite(m) ? '—' : m >= 1000 ? `${formatNumber(m / 1000, 2)} km` : `${formatNumber(m, 1)} m`;
 
@@ -29,7 +31,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
   onRoleChange: (role: SensorRole) => void;
   onZonesFor: (rxId: string) => void;
 }) {
-  const [tab, setTab] = useState('Sensor');
+  const [tab, setTab] = useState<typeof DETAIL_TABS[number]>('Sensor');
   const [collapsed, setCollapsed] = useState(false);
   const noiseFigureDb = sensor.noiseFigureDb ?? DEFAULT_RECEIVER_NOISE_FIGURE_DB;
   const [interferenceToNoiseDb, setInterferenceToNoiseDb] = useState(-6);
@@ -44,7 +46,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
   const transmitters = map.sensors.filter((s) => s.role === 'tx');
   const summary = sensor.role === 'rx' ? receiverSummary(pairs, sensor.id) : null;
   const assessment = assessments.get(sensor.id);
-  const suggestions = sensor.role === 'rx' && assessment ? mitigations(map, assessment, pairs).slice(0, 3) : [];
+  const suggestions = sensor.role === 'rx' && assessment ? mitigations(map, assessment, pairs, eirpLimitDbm).slice(0, 3) : [];
   const link = summary?.links[0];
   const served = pairs.filter((p) => p.txId === sensor.id && p.intended);
   const interferes = pairs.filter((p) => {
@@ -95,8 +97,20 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
         ))}
       </div>
       {!collapsed && <>
-      <div className="tabs" role="tablist" aria-label="Sensor details">{['Sensor', 'Link', 'Coverage'].map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
-      <div hidden={tab !== 'Sensor'}>
+      <div className="tabs" role="tablist" aria-label="Sensor details">
+        {DETAIL_TABS.map((t, index) => <button key={t} id={`sensor-tab-${t}`} type="button" role="tab" aria-selected={tab === t} aria-controls={`sensor-panel-${t}`} tabIndex={tab === t ? 0 : -1}
+          onClick={() => setTab(t)} onKeyDown={e => {
+            const last = DETAIL_TABS.length - 1;
+            const next = e.key === 'Home' ? 0 : e.key === 'End' ? last
+              : e.key === 'ArrowLeft' ? (index + last) % DETAIL_TABS.length
+                : e.key === 'ArrowRight' ? (index + 1) % DETAIL_TABS.length : null;
+            if (next === null) return;
+            e.preventDefault();
+            setTab(DETAIL_TABS[next]);
+            document.getElementById(`sensor-tab-${DETAIL_TABS[next]}`)?.focus();
+          }}>{t}</button>)}
+      </div>
+      <div id="sensor-panel-Sensor" role="tabpanel" aria-labelledby="sensor-tab-Sensor" hidden={tab !== 'Sensor'}>
       <div className="form-grid two">
         <label className="field"><span>Polarization</span><select aria-label="Sensor polarization" value={sensor.polarization} onChange={e => onChange({ polarization: e.target.value as Sensor['polarization'] })}>
           <option value="V">V (vertical)</option><option value="H">H (horizontal)</option><option value="RHCP">RHCP (right circular)</option><option value="LHCP">LHCP (left circular)</option>
@@ -157,7 +171,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
       </dl>
 
       </div>
-      <div hidden={tab !== 'Link'}>
+      <div id="sensor-panel-Link" role="tabpanel" aria-labelledby="sensor-tab-Link" tabIndex={0} hidden={tab !== 'Link'}>
       {sensor.role === 'rx' && <label className="field"><span>Objective</span><select value={sensor.objective} onChange={e => onChange({ objective: e.target.value as Sensor['objective'] })}><option value="default">Default ({map.defaultObjective === 'desired' ? 'Desired' : 'Avoidance'})</option><option value="desired">Desired</option><option value="avoidance">Avoidance</option></select></label>}
       {sensor.role === 'rx' && effectiveObjective(map, sensor) === 'desired' && (
         <fieldset className="desired-transmitters">
@@ -188,10 +202,10 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
               <div className="result-line"><span>Link from {name(desired.txId)}</span><strong>{desired.elevationKnown ? `${formatNumber(desired.result.receivedPowerDbm)} dBm` : 'Unknown'}</strong>{desired.elevationKnown && <StatusBadge status={assessment!.links.find(l => l.txId === desired.txId)!.status} />}</div>
               {desired.rejectionDb > 0 && <p className="field-note warning">Off-channel for {sensor.name} (−{formatNumber(desired.rejectionDb)} dB)</p>}
               <p className="field-note">C/I {desired.elevationKnown ? assessment!.links.find(l => l.txId === desired.txId)!.ciDb === Infinity ? '∞' : formatNumber(assessment!.links.find(l => l.txId === desired.txId)!.ciDb) : 'Unknown'} dB · Required {formatNumber(sensor.requiredCiDb)} dB</p>
-              <p className="field-note">{desired.clearance} · Diffraction {formatNumber(desired.propagationLossDb)} dB · {formatDistance(desired.distanceM)} 3D separation{desired.elevationKnown ? '' : '. Elevation unavailable for this path; terrain prediction is unknown.'}</p>
+              <p className="field-note">{clearanceText(desired.clearance, map.propagationModel !== 'terrain')} · Diffraction {formatNumber(desired.propagationLossDb)} dB · {formatDistance(desired.distanceM)} 3D separation{desired.elevationKnown ? '' : '. Elevation unavailable for this path; terrain prediction is unknown.'}</p>
             </div>)}
           </>
-        ) : <p className="field-note">{effectiveObjective(map, sensor) === 'avoidance' ? 'Avoidance: every transmitter is assessed as interference.' : 'No intended transmitter available.'}</p>)}
+        ) : <p className="field-note">{effectiveObjective(map, sensor) === 'avoidance' ? 'Avoidance: every transmitter this receiver hears counts as an interferer.' : 'No intended transmitter available.'}</p>)}
 
         {suggestions.length > 0 && <div className="receiver-fixes">
           <p className="field-note"><b>Possible fixes</b></p>
@@ -214,11 +228,11 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
                 <p className="field-note warning">This ceiling relies on {formatNumber(limitingPattern.totalDb)} dB of antenna pattern loss; re-pointing either antenna changes it.</p>
                 <p className="field-note">Tx {formatNumber(limitingPattern.txDb)} dB · Rx {formatNumber(limitingPattern.rxDb)} dB</p>
               </>}
-              {powerRange.minFor && <p className="field-note">Minimum required by {name(powerRange.minFor)} for sensitivity plus fade margin and required C/I.</p>}
+              {powerRange.minFor && <p className="field-note">Minimum set by {name(powerRange.minFor)}: it needs sensitivity plus the fade margin, and its required C/I.</p>}
               {powerRange.maxDbm === Infinity && <p className="field-note">No upper limit from known receiver paths.</p>}
               {!infeasible && roundedBelowMin && <p className="field-note" role="status">Rounding the maximum down to 0.1 dBm would fall below the required minimum.</p>}
               {powerRange.unknownPaths > 0 && <p className="field-note" role="status">{powerRange.unknownPaths} paths unknown; power range is incomplete.</p>}
-              {!infeasible && <button type="button" className="ghost" disabled={!Number.isFinite(roundedMax) || roundedBelowMin || powerRange.unknownPaths > 0} onClick={() => onChange({ powerDbm: roundedMax })}>Set to max</button>}
+              {!infeasible && <button type="button" className="ghost" disabled={!Number.isFinite(roundedMax) || roundedBelowMin || powerRange.unknownPaths > 0} onClick={() => onChange({ powerDbm: roundedMax })}>Set to max{Number.isFinite(roundedMax) ? ` (${formatNumber(roundedMax, 1)} dBm)` : ''}</button>}
             </div>}
             <p className="field-note">{served.length ? `Serves ${served.map((p) => `${name(p.rxId)} (${assessments.get(p.rxId)!.links.find(l => l.txId === sensor.id)!.status.toLowerCase()})`).join(', ')}.` : 'No receiver has this transmitter as its intended link.'}</p>
             {served.filter(p => p.rejectionDb > 0).map(p => <p key={p.rxId} className="field-note warning">Off-channel for {name(p.rxId)} (−{formatNumber(p.rejectionDb)} dB)</p>)}
@@ -228,7 +242,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
       </div>
 
       </div>
-      <div hidden={tab !== 'Coverage'}>
+      <div id="sensor-panel-Coverage" role="tabpanel" aria-labelledby="sensor-tab-Coverage" tabIndex={0} hidden={tab !== 'Coverage'}>
       {zoneInfo && (
         <div className="zone-legend">
           <div className="map-card-heading"><h4>Range of {zoneInfo.txName}</h4>
