@@ -28,7 +28,7 @@ it.each(['building', 'terrain'] as const)('publishes exhausted %s retries and le
     return null;
   }
   renderToStaticMarkup(<Samplers />);
-  const request = (retry: boolean) => layer === 'building'
+  const request = (retry?: boolean) => layer === 'building'
     ? buildings.ensurePaths([[point, point]], retry)
     : elevation.ensureBox(point, point, ELEVATION_ZOOM, retry);
   const failed = () => layer === 'building'
@@ -42,6 +42,9 @@ it.each(['building', 'terrain'] as const)('publishes exhausted %s retries and le
   expect(tileArrived).toHaveBeenCalledTimes(1);
 
   request(false);
+  expect(fetchTile).toHaveBeenCalledTimes(4);
+
+  request();
   expect(fetchTile).toHaveBeenCalledTimes(4);
 
   fetchTile.mockResolvedValueOnce(new Response(null, { status: 404 }));

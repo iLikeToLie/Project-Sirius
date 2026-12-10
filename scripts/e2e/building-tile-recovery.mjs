@@ -45,8 +45,9 @@ try {
  await page.waitForTimeout(2000);
  assert.equal(outageAttempts,exhaustedAttempts,'automatic retries stop after backoff is exhausted');
  unavailable = false;
- await page.getByRole('checkbox',{name:'Buildings',exact:true}).uncheck();
- await page.getByRole('checkbox',{name:'Buildings',exact:true}).check();
+ const recovered = page.waitForResponse(r => r.url() === failedTile && r.status() === 200);
+ await page.locator('.tool-group').filter({has:warning}).getByRole('button',{name:'Retry',exact:true}).click();
+ await recovered;
  await warning.waitFor({state:'hidden',timeout:10000});
  console.log(`PASS persistent outage reports missing data, stops retrying (${exhaustedAttempts} requests including display), and clears after recovery`);
 } finally {await browser.close();}

@@ -90,20 +90,18 @@ export function useBuildingTiles() {
 
   const load = useCallback((tiles: Iterable<string>, retryFailed?: boolean) => {
     for (const key of tiles) {
-      if (cache.current.has(key) || (failures.current.has(key) && retryFailed === false)) continue;
+      if (cache.current.has(key) || (failures.current.has(key) && retryFailed !== true)) continue;
       const [z, x, y] = key.split('/').map(Number);
       if (!insideBounds(z, x, y)) { cache.current.set(key, 'empty'); continue; }
-      if (failures.current.has(key)) {
-        // A workspace refresh keeps its existing offline notice until the tile recovers.
-        if (retryFailed) failures.current.delete(key);
-        tileArrived();
-      }
+      if (failures.current.delete(key)) tileArrived();
       cache.current.set(key, 'pending');
       inFlight.current += 1;
       setStatus(failures.current.size ? 'offline' : 'loading');
       fetchWithRetry(z, x, y, key, 0);
     }
   }, [fetchWithRetry, tileArrived]);
+
+  const retryFailedTiles = useCallback(() => load(failures.current, true), [load]);
 
   /** Tiles along each segment (and under single points), at the source zoom. */
   const ensurePaths = useCallback((segments: [LatLon, LatLon][], retryFailed?: boolean) => {
@@ -134,7 +132,7 @@ export function useBuildingTiles() {
   }), [lookup, version]);
   const samplerAt = useCallback((z: number) => createBuildingSampler(lookup, z), [lookup, version]);
 
-  return { buildingAt, samplerAt, ensurePaths, ensureBox, version, status };
+  return { buildingAt, samplerAt, ensurePaths, ensureBox, retryFailedTiles, version, status };
 }
 
 export type BuildingTiles = ReturnType<typeof useBuildingTiles>;

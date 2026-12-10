@@ -461,7 +461,10 @@ export function MapWorkspace({ state, setState, elevation, buildings, pin, setPi
         )}
         {basemapNotice && <span role="status" className="map-notice">Light map unavailable. Switched to OneMap.</span>}
         {elevation.status === 'offline' && <span className="map-notice" role="status">Elevation tiles unavailable: terrain predictions are unknown.</span>}
-        {withBuildingsOn && buildings.status === 'offline' && <span className="map-notice" role="status">Some building tiles failed to load: those buildings are missing.</span>}
+        {withBuildingsOn && buildings.status === 'offline' && <div className="tool-group">
+          <span className="map-notice" role="status">Some building tiles failed to load: those buildings are missing.</span>
+          <button type="button" className="tool" onClick={buildings.retryFailedTiles}>Retry</button>
+        </div>}
         {withBuildingsOn && buildings.status === 'loading' && <span className="refining" role="status">Loading buildings…</span>}
         {refining && <span className="refining" role="status">Refining coverage…</span>}
         {failed && <div className="tool-group">
