@@ -90,6 +90,8 @@ try {
   await card.locator('.status-acceptable-link').waitFor();
   console.log('PASS C/I status updates in card, list and drawer');
 
+  // Since 1.15.1 an infeasible range hides Set to max; otherwise it is disabled.
+  const maxBlocked = async c => { const b = c.getByRole('button', { name: /^Set to max/ }); return (await b.count()) === 0 || b.isDisabled(); };
   const single = scenario();
   single.map.sensors = single.map.sensors.filter(s => s.role === 'rx' || s.id === 'tx-0');
   single.map.selectedId = 'tx-0';
@@ -107,13 +109,13 @@ try {
   impossible.map.selectedId = 'tx-0';
   ({ card } = await open(impossible));
   assert.match(await card.getByLabel('Transmitter power range').innerText(), /other transmitters already reach this limit/);
-  assert.equal(await card.getByRole('button', { name: /^Set to max/ }).isDisabled(), true);
+  assert.equal(await maxBlocked(card), true);
   const conflict = structuredClone(single);
   const served = { ...conflict.map.sensors[1], id: 'served-rx', name: 'Served', objective: 'desired', sensitivityDbm: -50 };
   conflict.map.sensors.push(served);
   ({ card } = await open(conflict));
   await card.getByText('No power level satisfies both; move or retune.').waitFor();
-  assert.equal(await card.getByRole('button', { name: /^Set to max/ }).isDisabled(), true);
+  assert.equal(await maxBlocked(card), true);
   console.log('PASS exhausted aggregate allowance and conflicting bounds disable Set to max');
 
   const ciLimited = scenario(true);
@@ -128,7 +130,7 @@ try {
   assert.match(await drawer.locator('.rx-meter-stack').innerText(), /Unknown/);
   await page.locator('.sensor-list-card .sensor-row').filter({ hasText: 'T1' }).click();
   assert.match(await card.getByLabel('Transmitter power range').innerText(), /paths unknown; power range is incomplete/);
-  assert.equal(await card.getByRole('button', { name: /^Set to max/ }).isDisabled(), true);
+  assert.equal(await maxBlocked(card), true);
   console.log('PASS unknown paths remain visible and excluded');
 
   await drawer.getByRole('tab', { name: 'Matrix', exact: true }).click();
