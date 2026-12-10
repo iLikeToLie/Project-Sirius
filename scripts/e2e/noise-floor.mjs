@@ -48,7 +48,8 @@ try {
   await panel.getByText('-100.0 dBm', { exact: true }).waitFor();
   state = await saved();
   assert.equal(state.map.sensors[1].interferenceThresholdDbm, expectedDefault, 'editing derivation does not apply it');
-  assert.equal('noiseFigureDb' in state.map.sensors[1], false);
+  // Since 1.14.0 the noise figure is saved per sensor; I/N stays local to the card.
+  assert.equal(state.map.sensors[1].noiseFigureDb, 8);
   assert.equal('interferenceToNoiseDb' in state.map.sensors[1], false);
   const beforeApply = structuredClone(state);
   await apply.click();
