@@ -67,8 +67,15 @@ export function SensorListCard({ sensors, pairs, assessments, selectedId, onSele
                   <span className={`sensor-status tone-${status.tone}`}>{status.text}</span>
                 </span>
               </button>
-              <button type="button" className="icon-button" aria-label={`Delete ${sensor.name}`} onClick={() => {
-                if (window.confirm(`Remove ${sensor.name}? Links and Aim at references to it are cleared.`)) onRemove(sensor.id);
+              <button type="button" className="icon-button" aria-label={`Delete ${sensor.name}`} onClick={e => {
+                if (!window.confirm(`Remove ${sensor.name}? Links and Aim at references to it are cleared.`)) return;
+                const row = e.currentTarget.closest('li');
+                const neighbour = row?.nextElementSibling ?? row?.previousElementSibling;
+                const next = neighbour?.querySelector<HTMLButtonElement>('.sensor-row')
+                  ?? e.currentTarget.closest('section')?.querySelector<HTMLButtonElement>('.add-sensor');
+                // Move focus while the next button is still mounted, before removing the current row.
+                next?.focus();
+                onRemove(sensor.id);
               }}><Trash2 size={14} /></button>
             </li>
           );

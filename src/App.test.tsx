@@ -2,7 +2,7 @@ import { Children, isValidElement, type ComponentProps, type MemoExoticComponent
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Chart, type LegendItem } from 'chart.js';
 import maplibregl from 'maplibre-gl';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App, { CalculatorView } from './App';
 import { freshDefaultState } from './data/defaults';
 import { activeLinkDetails, applyInputEdit, type LinkPin } from './lib/activeLink';
@@ -10,14 +10,14 @@ import { newSectorModel } from './lib/antenna';
 import { withBuildings } from './lib/buildings';
 import { computeCoverage } from './lib/coverage';
 import type { GroundAt } from './lib/elevation';
-import { offsetLatLon } from './lib/geo';
+import { offsetLatLon, SG_REFERENCE } from './lib/geo';
 import { calculateLink, formatNumber } from './lib/rf';
 import { calculatorDetails } from './lib/calculatorExtras';
 import { CalculatorAnalysisPanel } from './components/calculator/CalculatorAnalysisPanel';
 import { RejectionMaskEditor } from './components/RejectionMaskEditor';
 import { LimitsSection } from './components/calculator/CalculatorInputs';
 import { SolveTarget } from './components/calculator/CalculatorAnalysis';
-import { assessAll } from './lib/interference';
+import { assessAll, PLACEMENT } from './lib/interference';
 import { SelectedSensorCard } from './components/map/SelectedSensorCard';
 import { LinkBudgetDrawer } from './components/map/LinkBudgetDrawer';
 import { MapWorkspace } from './components/map/MapWorkspace';
@@ -25,6 +25,7 @@ import { SensorMap, type MapView } from './components/map/SensorMap';
 import { useBuildingTiles } from './components/map/useBuildingTiles';
 import { useElevationTiles } from './components/map/useElevationTiles';
 import { SensorChannel } from './components/map/SensorChannel';
+import { CoverageLegend } from './components/map/CoverageLegend';
 import { SensorListCard } from './components/map/SensorListCard';
 import { LinkSettingsCard } from './components/map/LinkSettingsCard';
 import { CommitField, Toggle } from './components/ui';
@@ -256,7 +257,7 @@ describe('scenario safeguards', () => {
     expect(confirm).toHaveBeenCalledWith(`Remove ${tx.name}? Links and Aim at references to it are cleared.`);
     expect(setState).not.toHaveBeenCalled();
     confirm.mockReturnValue(true);
-    click(list, `Delete ${tx.name}`);
+    button(list, `Delete ${tx.name}`).onClick!({ currentTarget: { closest: () => null } } as never);
     expect(current.map.selectedId).toBeNull();
     expect(current.map.sensors).toEqual([{ ...rx, desiredTxIds: 'auto', antenna: { ...rx.antenna, aimAtId: null } }]);
   });
@@ -265,14 +266,14 @@ describe('scenario safeguards', () => {
 describe('SensorMap camera', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-  const setup = () => {
+  const setup = (workspace?: unknown) => {
     const events = new Map<string, () => void>();
     const sources = new Map<string, { setData: () => void }>();
     let center = [103.82, 1.35];
     let zoom = 14;
     let minZoom = 10.5;
     const cameraForBounds = vi.fn(() => ({ zoom: 16 }));
-    const fitBounds = vi.fn((bounds: maplibregl.LngLatBounds, options: { duration: number }) => {
+    const fitBounds = vi.fn((bounds: maplibregl.LngLatBounds, options: { duration: number; padding: unknown }) => {
       if (options.duration === 0) {
         center = bounds.getCenter().toArray();
         zoom = Math.max(minZoom, cameraForBounds().zoom);
@@ -305,9 +306,9 @@ describe('SensorMap camera', () => {
       const marker = { setLngLat: (at: number[]) => { position = at; return marker; }, getLngLat: () => position, addTo: () => marker, on: noop, remove: noop };
       return marker as never;
     });
-    const container = { clientWidth: 800, clientHeight: 600 };
+    const container = { clientWidth: workspace ? 1300 : 800, clientHeight: 600, parentElement: workspace };
     vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), clearTimeout });
-    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '', position: 'absolute', visibility: 'visible' }));
     vi.stubGlobal('document', { createElement: () => ({ setAttribute: noop, addEventListener: noop, querySelector: (selector: string) => selector === '.sensor-marker-label' ? { offsetWidth: 20 } : null, dataset: {} }) });
     const state = freshDefaultState();
     const mapSession = { current: {} };
@@ -324,6 +325,27 @@ describe('SensorMap camera', () => {
     const emit = (type: string) => events.get(type)?.();
     return { createMap, map, fitBounds, easeTo, state, props, mount, emit };
   };
+
+  it('fits imported sensors inside the floating cards and measured drawer', () => {
+    const overlays = new Map([
+      ['.map-toolbar', { offsetTop: 12, offsetHeight: 40 }],
+      ['.link-budget-drawer', { offsetTop: 350, offsetHeight: 240 }],
+      ['.sensor-list-card', { offsetLeft: 10, offsetWidth: 264, offsetHeight: 100 }],
+      ['.selected-sensor-card', { offsetLeft: 950, offsetWidth: 340, offsetHeight: 200 }],
+    ]);
+    const workspace = { classList: { contains: () => false }, querySelector: (selector: string) => overlays.get(selector) };
+    const { fitBounds, props, mount, emit } = setup(workspace);
+    const render = mount();
+    render();
+    emit('load');
+    render();
+    expect(fitBounds.mock.lastCall?.[1].padding).toEqual({ top: 100, bottom: 298, left: 322, right: 398 });
+
+    overlays.set('.link-budget-drawer', { offsetTop: 500, offsetHeight: 90 });
+    props.replacement += 1;
+    render();
+    expect(fitBounds.mock.lastCall?.[1].padding).toEqual({ top: 100, bottom: 148, left: 322, right: 398 });
+  });
 
   it('fits once at load and once per replacement, including a replacement while closed', () => {
     const { createMap, map, fitBounds, props, mount, emit } = setup();
@@ -1368,8 +1390,97 @@ it.each(['distance', 'gain'])('keeps manual channel rejection and XPD in the %s 
   }
 });
 
+it('reads the checked placement grid location as text', () => {
+  const render = renderWithState(() => CoverageLegend({
+    objective: 'desired', showAll: false, onShowAll: noop, terrain: false, coverageStyle: 'bands',
+    onCoverageStyle: noop, coverageLayer: 'placement', onCoverageLayer: noop, placementName: 'Transmitter',
+    mapCentre: SG_REFERENCE,
+    placementResult: {
+      jobId: 1, bounds: { minX: -10, maxX: 10, minY: -10, maxY: 10 }, cols: 2, rows: 2, cellSizeM: 10,
+      classes: Uint8Array.of(0, 0, 0, 0, PLACEMENT.safe, 0, 0, 0, 0), interference: new Uint8Array(9),
+      outlines: { sensitivity: [], required: [], interference: [] },
+    },
+  }), false);
+  const check = findElement<ComponentProps<'button'>>(render(), el => el.props.children === 'Check placement at map centre')!;
+  check.props.onClick!({} as never);
+  const status = findElement<ComponentProps<'span'>>(render(), el => el.props.role === 'status');
+  expect(status?.props.children).toMatch(/^Safe at /);
+});
+
+it('moves and selects sensor detail tabs with the keyboard', () => {
+  const state = freshDefaultState();
+  const pairs = evaluatePairs(state.map, state.inputs, flat);
+  const render = renderWithState(() => SelectedSensorCard({
+    sensor: state.map.sensors[0], map: state.map, pairs, assessments: assessAll(state.map, pairs),
+    defaultFrequencyGhz: state.inputs.frequencyGhz, groundAt: flat, zoneInfo: null,
+    onChange: noop, onRoleChange: noop, onZonesFor: noop,
+  }));
+  const tab = (name: string) => findElement<ComponentProps<'button'>>(render(), el => el.props.role === 'tab' && el.props.children === name)!.props;
+  const focus = vi.fn();
+  const getElementById = vi.fn(() => ({ focus }));
+  vi.stubGlobal('document', { getElementById });
+  try {
+    for (const [from, key, to] of [
+      ['Sensor', 'ArrowLeft', 'Coverage'], ['Coverage', 'ArrowRight', 'Sensor'],
+      ['Sensor', 'ArrowRight', 'Link'], ['Link', 'Home', 'Sensor'], ['Sensor', 'End', 'Coverage'],
+    ]) {
+      const preventDefault = vi.fn();
+      tab(from).onKeyDown?.({ key, preventDefault } as never);
+      expect(preventDefault).toHaveBeenCalledOnce();
+      expect(tab(to)['aria-selected']).toBe(true);
+      expect(getElementById).toHaveBeenLastCalledWith(tab(to).id);
+      expect(focus).toHaveBeenCalled();
+      for (const name of ['Sensor', 'Link', 'Coverage']) expect(tab(name).tabIndex).toBe(name === to ? 0 : -1);
+      const panel = findElement<ComponentProps<'div'>>(render(), el => el.props.role === 'tabpanel' && el.props.id === tab(to)['aria-controls']);
+      expect(panel?.props['aria-labelledby']).toBe(tab(to).id);
+      expect(panel?.props.hidden).toBe(false);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(['next', 'previous', 'add', 'cancel'])('handles focus after a sensor delete: %s', target => {
+  const state = freshDefaultState();
+  const sensors = state.map.sensors.slice(0, target === 'add' ? 1 : 2);
+  const sensor = target === 'previous' ? sensors[1] : sensors[0];
+  const pairs = evaluatePairs(state.map, state.inputs, flat);
+  const onRemove = vi.fn();
+  const render = renderWithState(() => SensorListCard({
+    sensors, pairs, assessments: assessAll(state.map, pairs), selectedId: sensor.id,
+    onSelect: noop, onAdd: noop, onRemove,
+  }));
+  const tree = render();
+  const focus = { next: vi.fn(), previous: vi.fn(), add: vi.fn() };
+  const currentTarget = {
+    closest: (selector: string) => selector === 'li'
+      ? {
+        nextElementSibling: target === 'previous' || target === 'add' ? null : { querySelector: () => ({ focus: focus.next }) },
+        previousElementSibling: target === 'add' ? null : { querySelector: () => ({ focus: focus.previous }) },
+      }
+      : { querySelector: () => ({ focus: focus.add }) },
+  };
+  vi.stubGlobal('window', { confirm: () => target !== 'cancel' });
+  try {
+    const remove = findElement<ComponentProps<'button'>>(tree, el => el.props['aria-label'] === `Delete ${sensor.name}`)!;
+    remove.props.onClick!({ currentTarget } as never);
+    if (target === 'cancel') {
+      expect(onRemove).not.toHaveBeenCalled();
+    } else {
+      expect(onRemove).toHaveBeenCalledWith(sensor.id);
+    }
+    for (const [destination, moveFocus] of Object.entries(focus)) {
+      expect(moveFocus).toHaveBeenCalledTimes(destination === target ? 1 : 0);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('Placements and sweep views', () => {
+  beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
+    vi.runOnlyPendingTimers();
     sweepView.current = 'calculator';
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -1408,7 +1519,7 @@ describe('Placements and sweep views', () => {
     expect(html).toMatch(/<th[^>]*class="placement-rank"[^>]*title="Received-power rank \(1 = strongest\)">Rank<\/th>/);
     expect(html).toMatch(/<th[^>]*class="placement-scenario"[^>]*>Scenario<\/th>/);
     expect(html).toContain('<td class="placement-rank">');
-    expect(html).toContain('<td class="placement-scenario">');
+    expect(html).toMatch(/<td class="placement-scenario"><textarea[^>]*aria-label="Scenario name for Tower sector A"[^>]*>Tower sector A<\/textarea>/);
     expect(html).toContain('aria-label="Tx gain (dBi) for Rooftop direct LOS"');
     expect(html).toContain('aria-label="Distance (m) for Rooftop alternate"');
     expect(html).toContain('>Tx gain (dBi)</th>');
@@ -1417,7 +1528,6 @@ describe('Placements and sweep views', () => {
   });
 
   it('sorts valid rows by received-power rank, keeps order during editing, and exports saved order', async () => {
-    vi.useFakeTimers();
     const state = freshDefaultState();
     state.map.sensors = [];
     const [strong, weak, invalid] = state.placements;
@@ -1425,7 +1535,7 @@ describe('Placements and sweep views', () => {
     const { render, exportButton } = setup('placement', state);
     const body = () => findElement<ComponentProps<'tbody'>>(render(), element => element.type === 'tbody')!.props;
     const order = () => Children.toArray(body().children).map(row =>
-      findElement<ComponentProps<'input'>>(row, input => input.type === 'input')!.props.value);
+      findElement<ComponentProps<'textarea'>>(row, el => el.type === 'textarea')!.props.value);
 
     expect(order()).toEqual([invalid.name, weak.name, strong.name]);
     const toggle = findElement<ComponentProps<typeof Toggle>>(render(), element => element.type === Toggle)!;
@@ -1452,6 +1562,20 @@ describe('Placements and sweep views', () => {
     expect(Object.keys(saved).sort()).toEqual(Object.keys(state).sort());
   });
 
+  it('distinguishes all gain curves by stroke and includes every chart sample in the table', () => {
+    const { render } = setup('gain', freshDefaultState());
+    const { chart, table } = findElement<{
+      chart: ReactElement<ComponentProps<typeof SweepChart>>;
+      table: ReactElement<{ rows: string[][] }>;
+    }>(render(), element => 'chart' in element.props)!.props;
+    const { datasets, labels } = chart.props.data;
+    const curves = datasets.slice(0, 3);
+    expect(new Set(curves.map(curve => String(curve.borderDash ?? []))).size).toBe(3);
+    expect(table.props.rows).toHaveLength(31);
+    expect(table.props.rows.map(row => row.slice(0, 4))).toEqual(labels!.map((gain, index) =>
+      [gain as number, ...curves.map(curve => curve.data[index] as number)].map(value => formatNumber(value))));
+  });
+
   it.each(['distance', 'gain'] as const)('shows styled reference levels and matching preview headers on the %s sweep', view => {
     const state = freshDefaultState();
     state.map.sensors = [];
@@ -1462,7 +1586,7 @@ describe('Placements and sweep views', () => {
     const layout = findElement<{ chart: ReactElement<ComponentProps<typeof SweepChart>>; table: ReactElement<{ headers: string[]; rows: string[][] }> }>(render(), element => 'chart' in element.props)!;
     const { chart, table } = layout.props;
     const data = chart.props.data;
-    const references = data.datasets.filter(dataset => Array.isArray(dataset.borderDash) && dataset.borderDash.length);
+    const references = data.datasets.slice(view === 'gain' ? 3 : 1);
     expect(references.map(dataset => [dataset.label, dataset.data[0]])).toEqual([
       ['Receiver sensitivity', -85], ['Required level', -70], ['Interference threshold', -90], ['Protected limit', -96],
     ]);

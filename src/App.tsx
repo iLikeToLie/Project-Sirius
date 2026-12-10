@@ -465,12 +465,13 @@ function GainView({ state, setState, protectedLimitDbm }: SweepViewProps) {
   const references = sweepReferences(state.inputs, points.length, protectedLimitDbm);
   const setSetting = <K extends keyof AppState['gainSweep']>(key: K, value: AppState['gainSweep'][K]) => setState((current) => ({ ...current, gainSweep: { ...current.gainSweep, [key]: value } }));
   const colors = ['#ffb347', '#72b7ff', '#34d399'];
+  const dashes = [[], [14, 5], [4, 3, 1, 3]];
   const curves = settings.distancesM.map((distance, curve) => ({
     label: `Curve ${curve + 1} · ${distance} m`, data: points.map((p) => p.receivedPowerDbm[curve]),
-    borderColor: colors[curve], pointRadius: 0, borderWidth: 2.3, tension: .15,
+    borderColor: colors[curve], borderDash: dashes[curve], pointRadius: 0, borderWidth: 2.3, tension: .15,
   }));
   const data = { labels: points.map((p) => p.gainDbi), datasets: [...curves, ...references.datasets] };
-  return <SweepLayout title={`Power vs ${state.gainSweep.gainToSweep === 'tx' ? 'Tx' : 'Rx'} antenna gain`} description="Compare three distances while sweeping either transmit or receive antenna gain." controls={<><label className="field"><span>Gain to sweep</span><select value={state.gainSweep.gainToSweep} onChange={(e) => setSetting('gainToSweep', e.target.value as 'tx' | 'rx')}><option value="tx">Tx antenna gain</option><option value="rx">Rx antenna gain</option></select></label><NumberField label="Minimum gain" unit="dBi" value={state.gainSweep.minGainDbi} onChange={(v) => setSetting('minGainDbi', v)} /><NumberField label="Maximum gain" unit="dBi" value={state.gainSweep.maxGainDbi} onChange={(v) => setSetting('maxGainDbi', v)} /><NumberField label="Gain step" unit="dB" min={0.000001} value={state.gainSweep.stepDb} onChange={(v) => setSetting('stepDb', v)} /><div className="distance-controls"><span>Comparison distances</span>{state.gainSweep.distancesM.map((distance, index) => <NumberField key={index} label={`Curve ${index + 1}`} unit="m" min={0.000001} value={distance} onChange={(value) => { const distances = [...state.gainSweep.distancesM] as [number, number, number]; distances[index] = value; setSetting('distancesM', distances); }} />)}</div><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 301</small></div></>} chart={<SweepChart data={data} xTitle="Swept gain (dBi)" />} table={<SimpleSweepTable headers={['Gain (dBi)', ...curves.map(({ label }) => label), ...references.headers]} rows={points.slice(0, 20).map((p) => [formatNumber(p.gainDbi), ...p.receivedPowerDbm.map((v) => formatNumber(v)), ...references.cells])} total={points.length} />} />;
+  return <SweepLayout title={`Power vs ${state.gainSweep.gainToSweep === 'tx' ? 'Tx' : 'Rx'} antenna gain`} description="Compare three distances while sweeping either transmit or receive antenna gain." controls={<><label className="field"><span>Gain to sweep</span><select value={state.gainSweep.gainToSweep} onChange={(e) => setSetting('gainToSweep', e.target.value as 'tx' | 'rx')}><option value="tx">Tx antenna gain</option><option value="rx">Rx antenna gain</option></select></label><NumberField label="Minimum gain" unit="dBi" value={state.gainSweep.minGainDbi} onChange={(v) => setSetting('minGainDbi', v)} /><NumberField label="Maximum gain" unit="dBi" value={state.gainSweep.maxGainDbi} onChange={(v) => setSetting('maxGainDbi', v)} /><NumberField label="Gain step" unit="dB" min={0.000001} value={state.gainSweep.stepDb} onChange={(v) => setSetting('stepDb', v)} /><div className="distance-controls"><span>Comparison distances</span>{state.gainSweep.distancesM.map((distance, index) => <NumberField key={index} label={`Curve ${index + 1}`} unit="m" min={0.000001} value={distance} onChange={(value) => { const distances = [...state.gainSweep.distancesM] as [number, number, number]; distances[index] = value; setSetting('distancesM', distances); }} />)}</div><div className="point-count"><span>Calculated points</span><strong>{points.length}</strong><small>Maximum 301</small></div></>} chart={<SweepChart data={data} xTitle="Swept gain (dBi)" />} table={<SimpleSweepTable headers={['Gain (dBi)', ...curves.map(({ label }) => label), ...references.headers]} rows={points.map((p) => [formatNumber(p.gainDbi), ...p.receivedPowerDbm.map((v) => formatNumber(v)), ...references.cells])} total={points.length} />} />;
 }
 
 function SweepLayout({ title, description, controls, chart, table }: { title: string; description: string; controls: React.ReactNode; chart: React.ReactNode; table: React.ReactNode }) {
@@ -478,7 +479,7 @@ function SweepLayout({ title, description, controls, chart, table }: { title: st
 }
 
 function SimpleSweepTable({ headers, rows, total }: { headers: string[]; rows: string[][]; total: number }) {
-  return <><div className="panel-heading"><div><p className="eyebrow">DATA PREVIEW</p><h3>First {Math.min(20, total)} of {total} points</h3></div></div><div className="table-scroll"><table><thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div></>;
+  return <><div className="panel-heading"><div><p className="eyebrow">DATA PREVIEW</p><h3>{rows.length < total ? `First ${rows.length} of ${total}` : `All ${total}`} points</h3></div></div><div className="table-scroll"><table><thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div></>;
 }
 
 const PLACEMENT_FIELDS = [
@@ -533,7 +534,9 @@ function PlacementView({ state, setState, objective }: { state: AppState; object
             {visibleRows.map(row => (
               <tr key={row.id}>
                 <td className="placement-rank"><span className="rank">{row.rank || '—'}</span></td>
-                <td className="placement-scenario"><input aria-label={`Scenario name for ${row.name}`} value={row.name} onChange={e => update(row.id, 'name', e.target.value)} /></td>
+                <td className="placement-scenario"><textarea rows={2} aria-label={`Scenario name for ${row.name}`} value={row.name}
+                  onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
+                  onChange={e => update(row.id, 'name', e.target.value.replace(/[\r\n]+/g, ' '))} /></td>
                 {PLACEMENT_FIELDS.map(([key, label]) => <td key={key}><input aria-label={`${label} for ${row.name}`} type="number" value={row[key]} onChange={e => update(row.id, key, Number(e.target.value))} /></td>)}
                 <td>{formatNumber(row.totalLossDb)}</td>
                 <td className="emphasis">{formatNumber(row.receivedPowerDbm)}</td>

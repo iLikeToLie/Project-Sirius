@@ -274,9 +274,29 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
         if (!list.length) return;
         const bounds = new maplibregl.LngLatBounds();
         for (const s of list) bounds.extend([s.lon, s.lat]);
-        // Leave room for the floating cards only where they float over the map; otherwise the padding can exceed the canvas and the fit is refused.
-        const overlaid = container.clientWidth > 1000 && !container.closest('.panels-hidden');
-        const padding = overlaid ? { top: 110, bottom: 70, left: 320, right: 420 } : 48;
+        // Marker labels sit up to about 66 px above or below the marker point.
+        const padding = { top: 72, bottom: 72, left: 48, right: 48 };
+        const workspace = container.parentElement;
+        if (workspace && !workspace.classList.contains('panels-hidden')) {
+          const overlay = (selector: string) => {
+            const el = workspace.querySelector<HTMLElement>(selector);
+            if (!el || !el.offsetHeight) return null;
+            const style = getComputedStyle(el);
+            return style.position === 'absolute' && style.visibility !== 'hidden' ? el : null;
+          };
+          const toolbar = overlay('.map-toolbar');
+          const drawer = overlay('.link-budget-drawer');
+          if (toolbar) padding.top += toolbar.offsetTop + toolbar.offsetHeight;
+          if (drawer) padding.bottom += container.clientHeight - drawer.offsetTop;
+          for (const selector of ['.sensor-list-card', '.coverage-legend', '.link-settings-card']) {
+            const card = overlay(selector);
+            if (card) padding.left = Math.max(padding.left, card.offsetLeft + card.offsetWidth + 48);
+          }
+          const details = overlay('.selected-sensor-card');
+          if (details) padding.right += container.clientWidth - details.offsetLeft;
+        }
+        // An expanded drawer can cover the entire map, and cramped overlays can leave no room for a fit.
+        if (padding.top + padding.bottom >= container.clientHeight || padding.left + padding.right >= container.clientWidth) return;
         const options = { padding, maxZoom: 16 };
         const fitted = map.cameraForBounds(bounds, options);
         if (fitted?.zoom === undefined) return;
@@ -572,5 +592,5 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
     const map = mapRef.current;
     if (loaded && map) showBuildings(map, buildings);
   }, [buildings, loaded]);
-  return <><div ref={containerRef} className="map-canvas" />{loaded && mapRef.current && <SignalOverlay map={mapRef.current} links={links} frequencyGhz={frequencyGhz} />}</>;
+  return <><div ref={containerRef} className="map-canvas" data-placement={zones?.placement || undefined} />{loaded && mapRef.current && <SignalOverlay map={mapRef.current} links={links} frequencyGhz={frequencyGhz} />}</>;
 }

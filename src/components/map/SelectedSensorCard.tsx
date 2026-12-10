@@ -13,6 +13,8 @@ import { downtiltError, TiltTowardTarget } from '../TiltTowardTarget';
 import { SensorChannel } from './SensorChannel';
 import { DEFAULT_RECEIVER_NOISE_FIGURE_DB, noiseFloorDbm } from '../../lib/isolation';
 
+const DETAIL_TABS = ['Sensor', 'Link', 'Coverage'] as const;
+
 const formatDistance = (m: number) => !Number.isFinite(m) ? '—' : m >= 1000 ? `${formatNumber(m / 1000, 2)} km` : `${formatNumber(m, 1)} m`;
 
 export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, zoneInfo, onChange, onRoleChange, onZonesFor, onOpenAntennas, defaultFrequencyGhz, eirpLimitDbm }: {
@@ -29,7 +31,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
   onRoleChange: (role: SensorRole) => void;
   onZonesFor: (rxId: string) => void;
 }) {
-  const [tab, setTab] = useState('Sensor');
+  const [tab, setTab] = useState<typeof DETAIL_TABS[number]>('Sensor');
   const [collapsed, setCollapsed] = useState(false);
   const noiseFigureDb = sensor.noiseFigureDb ?? DEFAULT_RECEIVER_NOISE_FIGURE_DB;
   const [interferenceToNoiseDb, setInterferenceToNoiseDb] = useState(-6);
@@ -95,8 +97,20 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
         ))}
       </div>
       {!collapsed && <>
-      <div className="tabs" role="tablist" aria-label="Sensor details">{['Sensor', 'Link', 'Coverage'].map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
-      <div hidden={tab !== 'Sensor'}>
+      <div className="tabs" role="tablist" aria-label="Sensor details">
+        {DETAIL_TABS.map((t, index) => <button key={t} id={`sensor-tab-${t}`} type="button" role="tab" aria-selected={tab === t} aria-controls={`sensor-panel-${t}`} tabIndex={tab === t ? 0 : -1}
+          onClick={() => setTab(t)} onKeyDown={e => {
+            const last = DETAIL_TABS.length - 1;
+            const next = e.key === 'Home' ? 0 : e.key === 'End' ? last
+              : e.key === 'ArrowLeft' ? (index + last) % DETAIL_TABS.length
+                : e.key === 'ArrowRight' ? (index + 1) % DETAIL_TABS.length : null;
+            if (next === null) return;
+            e.preventDefault();
+            setTab(DETAIL_TABS[next]);
+            document.getElementById(`sensor-tab-${DETAIL_TABS[next]}`)?.focus();
+          }}>{t}</button>)}
+      </div>
+      <div id="sensor-panel-Sensor" role="tabpanel" aria-labelledby="sensor-tab-Sensor" hidden={tab !== 'Sensor'}>
       <div className="form-grid two">
         <label className="field"><span>Polarization</span><select aria-label="Sensor polarization" value={sensor.polarization} onChange={e => onChange({ polarization: e.target.value as Sensor['polarization'] })}>
           <option value="V">V (vertical)</option><option value="H">H (horizontal)</option><option value="RHCP">RHCP (right circular)</option><option value="LHCP">LHCP (left circular)</option>
@@ -157,7 +171,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
       </dl>
 
       </div>
-      <div hidden={tab !== 'Link'}>
+      <div id="sensor-panel-Link" role="tabpanel" aria-labelledby="sensor-tab-Link" tabIndex={0} hidden={tab !== 'Link'}>
       {sensor.role === 'rx' && <label className="field"><span>Objective</span><select value={sensor.objective} onChange={e => onChange({ objective: e.target.value as Sensor['objective'] })}><option value="default">Default ({map.defaultObjective === 'desired' ? 'Desired' : 'Avoidance'})</option><option value="desired">Desired</option><option value="avoidance">Avoidance</option></select></label>}
       {sensor.role === 'rx' && effectiveObjective(map, sensor) === 'desired' && (
         <fieldset className="desired-transmitters">
@@ -228,7 +242,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
       </div>
 
       </div>
-      <div hidden={tab !== 'Coverage'}>
+      <div id="sensor-panel-Coverage" role="tabpanel" aria-labelledby="sensor-tab-Coverage" tabIndex={0} hidden={tab !== 'Coverage'}>
       {zoneInfo && (
         <div className="zone-legend">
           <div className="map-card-heading"><h4>Range of {zoneInfo.txName}</h4>
