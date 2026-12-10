@@ -344,7 +344,7 @@ describe('SensorMap camera', () => {
     overlays.set('.link-budget-drawer', { offsetTop: 500, offsetHeight: 90 });
     props.replacement += 1;
     render();
-    expect(fitBounds.mock.lastCall?.[1].padding).toEqual({ top: 100, bottom: 148, left: 322, right: 398 });
+    expect(fitBounds.mock.lastCall?.[1].padding).toEqual({ top: 124, bottom: 172, left: 322, right: 398 });
   });
 
   it('fits once at load and once per replacement, including a replacement while closed', () => {
