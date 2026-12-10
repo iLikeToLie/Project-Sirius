@@ -36,7 +36,7 @@ export interface MapZones {
   outlines: { sensitivity: LatLon[][]; required: LatLon[][]; interference: LatLon[][] };
 }
 export interface MapView { southWest: LatLon; northEast: LatLon; center: LatLon; width: number; height: number; zoom: number }
-export interface SensorMapHandle { fitSensors(): void; zoomBy(delta: number): void; panTo(at: LatLon): void; getView(): MapView }
+export interface SensorMapHandle { fitSensors(): boolean; zoomBy(delta: number): void; panTo(at: LatLon): void; getView(): MapView }
 export interface MapSession {
   handledReplacement?: number;
   camera?: { center: LatLon; zoom: number; bearing: number; pitch: number };
@@ -271,11 +271,12 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
     handleRef.current = {
       fitSensors() {
         const list = sensorsRef.current;
-        if (!list.length) return;
+        if (!list.length || !container.clientWidth || !container.clientHeight) return false;
         const bounds = new maplibregl.LngLatBounds();
         for (const s of list) bounds.extend([s.lon, s.lat]);
         // Marker labels sit up to about 66 px above or below the marker point.
-        const padding = { top: 72, bottom: 72, left: 48, right: 48 };
+        const defaultPadding = { top: 72, bottom: 72, left: 48, right: 48 };
+        const padding = { ...defaultPadding };
         const workspace = container.parentElement;
         if (workspace && !workspace.classList.contains('panels-hidden')) {
           const overlay = (selector: string) => {
@@ -295,15 +296,21 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
           const details = overlay('.selected-sensor-card');
           if (details) padding.right += container.clientWidth - details.offsetLeft;
         }
-        // An expanded drawer can cover the entire map, and cramped overlays can leave no room for a fit.
-        if (padding.top + padding.bottom >= container.clientHeight || padding.left + padding.right >= container.clientWidth) return;
+        // Fall back on any axis where overlays leave too little room for the markers.
+        if (padding.top + padding.bottom >= container.clientHeight) {
+          padding.top = padding.bottom = Math.min(defaultPadding.top, container.clientHeight / 4);
+        }
+        if (padding.left + padding.right >= container.clientWidth) {
+          padding.left = padding.right = Math.min(defaultPadding.left, container.clientWidth / 4);
+        }
         const options = { padding, maxZoom: 16 };
         const fitted = map.cameraForBounds(bounds, options);
-        if (fitted?.zoom === undefined) return;
+        if (fitted?.zoom === undefined || !Number.isFinite(fitted.zoom)) return false;
         // On narrow screens a wide scenario can require a zoom below the usual floor.
         map.setMinZoom(Math.min(MIN_ZOOM, fitted.zoom));
         // Apply the fitted camera immediately so Add reads the destination even before React handles onView.
         map.fitBounds(bounds, { ...options, linear: true, duration: 0 });
+        return true;
       },
       getView,
       panTo({ lat, lon }) {
@@ -331,9 +338,9 @@ export function SensorMap({ sensors, antennaModels, selectedId, tones, links, zo
     if (!loaded || mapSession.current.handledReplacement === replacement) return;
     // Wait for the first sensor on initial load. An empty replacement after a fit has no camera action.
     if (!hasSensors && mapSession.current.handledReplacement === undefined) return;
-    mapSession.current.handledReplacement = replacement;
-    if (hasSensors) handleRef.current?.fitSensors();
-  }, [loaded, hasSensors, replacement, mapSession, handleRef]);
+    // Recheck on renders after an unsuccessful fit, including when overlays close.
+    if (!hasSensors || handleRef.current?.fitSensors()) mapSession.current.handledReplacement = replacement;
+  });
 
   // Markers: created once per sensor and updated in place; a marker being dragged keeps its own position.
   useEffect(() => {

@@ -228,7 +228,8 @@ function App() {
   );
 }
 
-function receivedPowerSummary({ inputs, elevationKnown }: ReturnType<typeof activeLinkDetails>, result: ReturnType<typeof calculateLink>, objective: LinkObjective, protectedLimitDbm: number) {
+function receivedPowerSummary({ inputs, elevationKnown }: ReturnType<typeof activeLinkDetails>, result: ReturnType<typeof calculateLink>, objective: LinkObjective, protectedLimitDbm: number, pending: boolean) {
+  if (pending) return 'Received power is provisional: path data is loading.';
   if (!elevationKnown) return 'Received power is provisional: elevation data missing.';
   if (!Number.isFinite(result.receivedPowerDbm)) return 'Received power is unavailable. Check the model inputs.';
   const number = (value: number) => formatNumber(value).replace('-', '−');
@@ -247,7 +248,8 @@ function receivedPowerSummary({ inputs, elevationKnown }: ReturnType<typeof acti
 export function CalculatorView({ state, setState, setInput, editInput, result, link, objective, setObjective, profileSource }: { profileSource?: ProfileSource; link: ReturnType<typeof activeLinkDetails>; state: AppState; setState: React.Dispatch<React.SetStateAction<AppState>>; setInput: <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => void; editInput: <K extends keyof LinkInputs>(key: K, value: LinkInputs[K]) => string | undefined; result: ReturnType<typeof calculateLink>; objective: LinkObjective; setObjective: (objective: LinkObjective) => void }) {
   const { elevationKnown, manualOtherLossDb, derivedOtherLossDb, txGainNote, rxGainNote, pair } = link;
   const details = calculatorDetails(state, link, result);
-  const summary = receivedPowerSummary(link, result, objective, details.protectedLimitDbm);
+  const waiting = pathPending(link.pair, profileSource);
+  const summary = receivedPowerSummary(link, result, objective, details.protectedLimitDbm, waiting);
   const lossSource = link.pair ? 'the map link' : 'channel and polarization settings';
   const derivedLossNote = Number.isFinite(derivedOtherLossDb) ? derivedOtherLossDb > 0 ? `+ ${formatNumber(derivedOtherLossDb)} dB derived from ${lossSource}` : undefined : 'Derived loss unavailable';
   const settings = state.calculator ?? DEFAULT_CALCULATOR;
@@ -257,7 +259,6 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
     : headroom < 0 ? 'Over limit' : headroom > 0 ? 'Under limit' : 'At limit';
   const [analysisTab, setAnalysisTab] = useCalculatorAnalysisTab();
   const clearance = useClearance(link, result, profileSource, analysisTab === 'clearance');
-  const waiting = pathPending(link.pair, profileSource);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (copyStatus !== 'copied') return;
@@ -288,7 +289,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
       <section className="panel inputs-panel">
         <div className="panel-heading"><div><p className="eyebrow">MODEL INPUTS</p><h2>{link.inputs.scenarioName || 'Untitled scenario'}</h2></div><StatusBadge status={result.status} pending={waiting} /></div>
         <div className="objective-selector">
-          <div><span>Link objective</span><p>{objective === 'desired' ? 'Tx and Rx should communicate: received power should reach sensitivity plus the fade margin target.' : 'Tx and Rx should stay isolated: received power should stay below the interference threshold.'}</p></div>
+          <div><span>Link objective</span><p>{objective === 'desired' ? 'Tx and Rx should communicate: received power should reach sensitivity plus the fade margin target.' : 'Tx and Rx should stay isolated: received power should stay below the interference threshold minus the protection margin.'}</p></div>
           <div className="objective-toggle" role="group" aria-label="Link objective">
             <button type="button" className={objective === 'desired' ? 'active' : ''} aria-pressed={objective === 'desired'} onClick={() => setObjective('desired')}><Signal size={16} /> Desired communication</button>
             <button type="button" className={objective === 'avoidance' ? 'active' : ''} aria-pressed={objective === 'avoidance'} onClick={() => setObjective('avoidance')}><Antenna size={16} /> Interference avoidance</button>
@@ -321,7 +322,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
           <ReadoutTile label="Free-space path loss" value={formatNumber(result.fsplDb)} unit="dB" note={`λ ${formatNumber(result.wavelengthM, 4)} m`} />
           <ReadoutTile label="Total system losses" value={formatNumber(result.totalLossDb)} unit="dB" note="See the Budget tab" />
         </div>
-        {!elevationKnown && <div className="callout" role="status"><b>Elevation unavailable</b><p>Ground elevation is missing at an antenna or along the path. Open the Link workspace to load it, or switch off Use terrain elevation.</p></div>}
+        {!elevationKnown && <div className="callout" role="status"><b>{waiting ? 'Elevation loading' : 'Elevation unavailable'}</b><p>{waiting ? 'Path data is loading automatically. Results will update when it arrives.' : 'Ground elevation is missing at an antenna or along the path. Switch off Use terrain elevation to calculate without it.'}</p></div>}
         <div className="copy-budget">
           <button type="button" className="ghost" disabled={copyStatus === 'copying'} onClick={copyBudget}>Copy link budget</button>
           <span role="status">{copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Clipboard unavailable. Try again with clipboard access enabled.' : ''}</span>
