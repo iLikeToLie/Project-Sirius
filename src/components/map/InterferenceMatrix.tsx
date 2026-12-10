@@ -7,8 +7,9 @@ import type { PairResult } from '../../lib/sensors';
 import { statusTone } from '../ui';
 
 /** Pair margins use the same assessments as the map; totals remain receiver-level. */
-export const InterferenceMatrix = memo(function InterferenceMatrix({ map, pairs, assessments, onPin }: {
+export const InterferenceMatrix = memo(function InterferenceMatrix({ map, pairs, assessments, onPin, eirpLimitDbm }: {
   map: MapScenario;
+  eirpLimitDbm?: number;
   pairs: PairResult[];
   assessments: Map<string, ReceiverAssessment>;
   onPin: (pin: LinkPin) => void;
@@ -18,7 +19,7 @@ export const InterferenceMatrix = memo(function InterferenceMatrix({ map, pairs,
   const receivers = sensors.filter(s => s.role === 'rx');
   const firstFix = new Map(receivers.map(rx => {
     const a = assessments.get(rx.id);
-    return [rx.id, a ? mitigations(map, a, pairs)[0]?.text : undefined];
+    return [rx.id, a ? mitigations(map, a, pairs, eirpLimitDbm)[0]?.text : undefined];
   }));
   return (
     <div className="interference-matrix">

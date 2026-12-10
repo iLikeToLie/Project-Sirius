@@ -27,7 +27,7 @@ export function CalculatorChannel({ link, channel = DEFAULT_CALCULATOR.channel, 
     ['Tx bandwidth', String(pair.tx.bandwidthMhz), 'MHz'],
     ['Rx centre', String(centreMhz(pair.rx, sharedInputs)), 'MHz'],
     ['Rx bandwidth', String(pair.rx.bandwidthMhz), 'MHz'],
-    ['Rejection model', rejectionModel === 'simple' ? 'Simple (ACR)' : 'Stepped mask'],
+    ['Rejection model', rejectionModel === 'simple' ? 'Single ACR value' : 'Stepped mask'],
     ...(rejectionModel === 'simple'
       ? [['Adjacent-channel rejection (ACR)', String(pair.rx.acrDb), 'dB'] as const]
       : pair.rx.rejectionMask.map(({ offsetMhz, rejectionDb }, index) => [`Mask step ${index + 1}`, `${offsetMhz} MHz → ${rejectionDb} dB`, undefined, true] as const)),
@@ -72,7 +72,7 @@ export function CalculatorChannel({ link, channel = DEFAULT_CALCULATOR.channel, 
         <div className="form-grid two">
           <label className="field"><span>Rejection model</span>
             <select value={channel.rejectionModel} onChange={event => patch({ rejectionModel: event.target.value === 'mask' ? 'mask' : 'simple' })}>
-              <option value="simple">Simple (ACR)</option>
+              <option value="simple">Single ACR value</option>
               <option value="mask">Stepped mask</option>
             </select>
           </label>

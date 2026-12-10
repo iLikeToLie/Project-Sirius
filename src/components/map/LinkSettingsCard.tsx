@@ -77,7 +77,7 @@ export function LinkSettingsCard({ inputs, onChange, map, setMap, settings, upda
         setMap(m => ({ ...m, crossPolarDiscriminationDb: v })); return undefined;
       }} />
       <label className="field"><span>Rejection model</span><select aria-label="Rejection model" value={map.rejectionModel} onChange={e => { const value = e.target.value as MapScenario['rejectionModel']; setMap(m => ({ ...m, rejectionModel: value })); }}>
-        <option value="simple">Simple (ACR)</option><option value="mask">Stepped mask</option>
+        <option value="simple">Single ACR value</option><option value="mask">Stepped mask</option>
       </select></label>
       <CommitField label="Protection margin" unit="dB" value={map.protectionMarginDb} onCommit={(v) => {
         if (v < 0) return 'Protection margin cannot be negative.';

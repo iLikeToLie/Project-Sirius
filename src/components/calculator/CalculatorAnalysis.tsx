@@ -79,6 +79,12 @@ function activePathIssue(pair: Props['link']['pair'], source?: ProfileSource) {
   return pair && source ? pathDataIssue(pair.tx, pair.rx, source.groundAt, source.useTerrainElevation) : undefined;
 }
 
+/** True while the active pair's path data is still loading (not failed). */
+export function pathPending(pair: Props['link']['pair'], source?: ProfileSource): boolean {
+  const issue = activePathIssue(pair, source);
+  return issue !== undefined && issue !== 'buildings failed' && issue !== 'terrain failed';
+}
+
 export function ActivePathNotice({ pair, source }: { pair: Props['link']['pair']; source?: ProfileSource }) {
   usePathRequest(pair?.tx, pair?.rx, source);
   const issue = activePathIssue(pair, source);

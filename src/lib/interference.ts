@@ -201,8 +201,9 @@ function rotateSuggestion(map: MapScenario, tx: Sensor, rx: Sensor, pairs: PairR
 const mapDiagonal = toLocalM({ lat: SG_BOUNDS.maxLat, lon: SG_BOUNDS.maxLon }, { lat: SG_BOUNDS.minLat, lon: SG_BOUNDS.minLon });
 const MAP_DIAGONAL_M = Math.hypot(mapDiagonal.xM, mapDiagonal.yM);
 
-/** Receiver-local advice, holding all other powers and settings fixed. No confident advice from incomplete paths. */
-export function mitigations(map: MapScenario, assessment: ReceiverAssessment, pairs: PairResult[]): Mitigation[] {
+/** Receiver-local advice, holding all other powers and settings fixed. No confident advice from incomplete paths.
+ *  A suggested power never exceeds the scenario EIRP limit, when one is given. */
+export function mitigations(map: MapScenario, assessment: ReceiverAssessment, pairs: PairResult[], eirpLimitDbm?: number): Mitigation[] {
   const rx = map.sensors.find(s => s.id === assessment.rxId && s.role === 'rx');
   const relevant = pairs.filter(p => p.rxId === assessment.rxId);
   if (!rx || assessment.unknownPaths > 0 || relevant.some(p => !p.elevationKnown || !p.result.valid || !Number.isFinite(p.result.receivedPowerDbm))) return [];
@@ -230,14 +231,18 @@ export function mitigations(map: MapScenario, assessment: ReceiverAssessment, pa
 
   const reduction = strongest.powerDbm - allowed;
   if (!(reduction > 0) || !Number.isFinite(reduction)) return [];
+  // When the EIRP limit allows less than the interference target, suggest the cap instead.
+  const capDbm = eirpLimitDbm === undefined ? Infinity : maxTxPowerForEirp(eirpLimitDbm, tx.cableLossDb, effectiveGainDbi(map, tx));
+  const powerReduction = Math.max(reduction, tx.powerDbm - capDbm);
+  const capBinds = powerReduction > reduction;
   // Round both displayed values toward safety; retain full precision in deltaDb.
-  const displayedReduction = Math.ceil(reduction * 100) / 100;
+  const displayedReduction = Math.ceil(powerReduction * 100) / 100;
   const displayedPower = Math.floor((tx.powerDbm - displayedReduction) * 100) / 100;
   const remaining = !assessment.aggregate ? rest.filter(c => c.powerDbm > limit) : [];
   const note = remaining.length ? ` ${remaining.map(c => name(c.txId)).join(', ')} must also be reduced to clear this receiver's violation.` : '';
   const suggestions: Mitigation[] = [{
-    kind: 'power', txId: tx.id, deltaDb: reduction, estimate: false,
-    text: `Reduce ${tx.name} power by ${formatNumber(displayedReduction, 2)} dB (to ${formatNumber(displayedPower, 2)} dBm) for ${rx.name}'s ${reason}.${note}`,
+    kind: 'power', txId: tx.id, deltaDb: powerReduction, estimate: false,
+    text: `Reduce ${tx.name} power by ${formatNumber(displayedReduction, 2)} dB (to ${formatNumber(displayedPower, 2)} dBm) for ${rx.name}'s ${reason}${capBinds ? ' and the EIRP limit' : ''}.${note}`,
   }];
   const rotations = assessment.contributors.flatMap((c) => {
     const t = map.sensors.find(s => s.id === c.txId && s.role === 'tx');

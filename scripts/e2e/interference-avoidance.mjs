@@ -186,7 +186,7 @@ try {
   single.map.sensors[1].objective = 'avoidance'; single.map.selectedId = single.map.sensors[0].id;
   ({ page, card } = await open(single));
   const range = modules.interference.transmitterPowerRange(single.map, single.map.selectedId, modules.sensors.evaluatePairs(single.map, single.inputs, () => 0));
-  await card.getByRole('button', { name: 'Set to max', exact: true }).click();
+  await card.getByRole('button', { name: /^Set to max/ }).click();
   const expected = Math.floor(range.maxDbm * 10) / 10;
   await page.waitForFunction(({ k, expected }) => JSON.parse(localStorage.getItem(k)).map.sensors[0].powerDbm === expected, { k: key, expected });
   await page.locator('.sensor-row').filter({ hasText: 'R1' }).click();
@@ -195,11 +195,11 @@ try {
 
   const fixed = scenario(); fixed.map.aggregateInterference = 'never'; fixed.map.selectedId = 'tx-0';
   ({ page, card } = await open(fixed));
-  assert.equal(await card.getByRole('button', { name: 'Set to max', exact: true }).isDisabled(), true);
+  assert.equal(await card.getByRole('button', { name: /^Set to max/ }).isDisabled(), true);
   assert.match(await card.getByLabel('Transmitter power range').innerText(), /other transmitters already reach/);
   const zero = structuredClone(single); zero.map.sensors[1].protectionMarginDb = 0;
   ({ page, card } = await open(zero));
-  await card.getByRole('button', { name: 'Set to max', exact: true }).click();
+  await card.getByRole('button', { name: /^Set to max/ }).click();
   await page.locator('.sensor-row').filter({ hasText: 'R1' }).click();
   await card.locator('.status-below-interference-threshold').waitFor();
   pass('review fixes UI', 'fixed worst-single violation disables Set to max; zero-margin maximum clears threshold');

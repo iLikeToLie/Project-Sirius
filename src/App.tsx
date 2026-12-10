@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_CALCULATOR, freshDefaultState } from './data/defaults';
 import { calculateLink, calculatePlacements, distanceSweep, formatNumber, gainSweep } from './lib/rf';
-import { ActivePathNotice, requestPath, useClearance, type ProfileSource } from './components/calculator/CalculatorAnalysis';
+import { ActivePathNotice, pathPending, requestPath, useClearance, type ProfileSource } from './components/calculator/CalculatorAnalysis';
 import { CalculatorChannel } from './components/calculator/CalculatorChannel';
 import { LimitsSection, ReceiverSection } from './components/calculator/CalculatorInputs';
 import { CalculatorAnalysisPanel, useCalculatorAnalysisTab } from './components/calculator/CalculatorAnalysisPanel';
@@ -257,6 +257,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
     : headroom < 0 ? 'Over limit' : headroom > 0 ? 'Under limit' : 'At limit';
   const [analysisTab, setAnalysisTab] = useCalculatorAnalysisTab();
   const clearance = useClearance(link, result, profileSource, analysisTab === 'clearance');
+  const waiting = pathPending(link.pair, profileSource);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (copyStatus !== 'copied') return;
@@ -282,10 +283,10 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   };
   return (<>
     <div className="calculator-layout">
-      <LinkSchematic inputs={link.inputs} objective={objective} result={result} protectedLimitDbm={details.protectedLimitDbm} />
-      <div className="panel compact-objective-result"><p className="objective-summary">{summary}</p><StatusBadge status={result.status} /></div>
+      <LinkSchematic inputs={link.inputs} objective={objective} result={result} protectedLimitDbm={details.protectedLimitDbm} pending={waiting} />
+      <div className="panel compact-objective-result"><p className="objective-summary">{summary}</p><StatusBadge status={result.status} pending={waiting} /></div>
       <section className="panel inputs-panel">
-        <div className="panel-heading"><div><p className="eyebrow">MODEL INPUTS</p><h2>{link.inputs.scenarioName || 'Untitled scenario'}</h2></div><StatusBadge status={result.status} /></div>
+        <div className="panel-heading"><div><p className="eyebrow">MODEL INPUTS</p><h2>{link.inputs.scenarioName || 'Untitled scenario'}</h2></div><StatusBadge status={result.status} pending={waiting} /></div>
         <div className="objective-selector">
           <div><span>Link objective</span><p>{objective === 'desired' ? 'Tx and Rx should communicate: received power should reach sensitivity plus the fade margin target.' : 'Tx and Rx should stay isolated: received power should stay below the interference threshold.'}</p></div>
           <div className="objective-toggle" role="group" aria-label="Link objective">
@@ -305,8 +306,8 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
         <section className={`result-hero result-tone-${statusTone(result.status)}`}><p className="eyebrow">PREDICTED RECEIVED POWER</p><div className="power-value">{formatNumber(result.receivedPowerDbm, 2)} <span>dBm</span></div><p>{link.inputs.txId || 'Transmitter'} → {link.inputs.rxId || 'Receiver'}</p><ActivePathNotice pair={link.pair} source={profileSource} /></section>
         <p className="objective-summary wide-objective-summary">{summary}</p>
         <div className="verdict-rows">
-          <div className="objective-verdict"><span>Objective</span><StatusBadge status={result.status} /></div>
-          <div><span>Interference</span><StatusBadge status={details.secondaryVerdict} /></div>
+          <div className="objective-verdict"><span>Objective</span><StatusBadge status={result.status} pending={waiting} /></div>
+          <div><span>Interference</span><StatusBadge status={details.secondaryVerdict} pending={waiting} /></div>
         </div>
         <div className="metric-grid">
           <ReadoutTile label="Link margin" value={formatNumber(result.linkMarginDb)} unit="dB" note={`Target ${formatNumber(link.inputs.fadeMarginTargetDb)} dB`} />
@@ -331,7 +332,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   </>);
 }
 
-function LinkSchematic({ inputs, objective, result, protectedLimitDbm }: { inputs: LinkInputs; objective: LinkObjective; result: ReturnType<typeof calculateLink>; protectedLimitDbm: number }) {
+function LinkSchematic({ inputs, objective, result, protectedLimitDbm, pending = false }: { inputs: LinkInputs; objective: LinkObjective; result: ReturnType<typeof calculateLink>; protectedLimitDbm: number; pending?: boolean }) {
   const tone = statusTone(result.status);
   const received = result.receivedPowerDbm;
   const requiredReceiveLevelDbm = inputs.sensitivityDbm + inputs.fadeMarginTargetDb;
@@ -354,7 +355,7 @@ function LinkSchematic({ inputs, objective, result, protectedLimitDbm }: { input
     <section className={`panel link-schematic link-tone-${tone}`} aria-label="Dynamic transmitter to receiver link graphic">
       <div className="panel-heading schematic-heading">
         <div><p className="eyebrow">LIVE LINK VIEW</p><h2>{inputs.scenarioName || 'Untitled scenario'}</h2></div>
-        <div className="schematic-status"><span>{objective === 'desired' ? 'Desired communication' : 'Interference avoidance'}</span><StatusBadge status={result.status} /></div>
+        <div className="schematic-status"><span>{objective === 'desired' ? 'Desired communication' : 'Interference avoidance'}</span><StatusBadge status={result.status} pending={pending} /></div>
       </div>
 
       <div className="link-stage">
@@ -486,8 +487,8 @@ const PLACEMENT_FIELDS = [
   ['rxGainDbi', 'Rx gain (dBi)'],
   ['txLossDb', 'Tx loss (dB)'],
   ['rxLossDb', 'Rx loss (dB)'],
-  ['polarizationLossDb', 'Pol. loss (dB)'],
-  ['obstructionLossDb', 'Obstr. loss (dB)'],
+  ['polarizationLossDb', 'Polarization loss (dB)'],
+  ['obstructionLossDb', 'Obstruction loss (dB)'],
   ['otherLossDb', 'Other loss (dB)'],
 ] as const;
 const PLACEMENT_RANK_LABEL = 'Received-power rank (1 = strongest)';

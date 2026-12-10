@@ -8,7 +8,7 @@ import { BUILDING_KIND_LABEL, buildingsOf } from '../../lib/buildings';
 import { SG_BOUNDS } from '../../lib/geo';
 import type { GroundAt } from '../../lib/elevation';
 import type { MapScenario, Sensor, SensorRole } from '../../types';
-import { CommitField, StatusBadge } from '../ui';
+import { clearanceText, CommitField, StatusBadge } from '../ui';
 import { downtiltError, TiltTowardTarget } from '../TiltTowardTarget';
 import { SensorChannel } from './SensorChannel';
 import { DEFAULT_RECEIVER_NOISE_FIGURE_DB, noiseFloorDbm } from '../../lib/isolation';
@@ -44,7 +44,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
   const transmitters = map.sensors.filter((s) => s.role === 'tx');
   const summary = sensor.role === 'rx' ? receiverSummary(pairs, sensor.id) : null;
   const assessment = assessments.get(sensor.id);
-  const suggestions = sensor.role === 'rx' && assessment ? mitigations(map, assessment, pairs).slice(0, 3) : [];
+  const suggestions = sensor.role === 'rx' && assessment ? mitigations(map, assessment, pairs, eirpLimitDbm).slice(0, 3) : [];
   const link = summary?.links[0];
   const served = pairs.filter((p) => p.txId === sensor.id && p.intended);
   const interferes = pairs.filter((p) => {
@@ -188,7 +188,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
               <div className="result-line"><span>Link from {name(desired.txId)}</span><strong>{desired.elevationKnown ? `${formatNumber(desired.result.receivedPowerDbm)} dBm` : 'Unknown'}</strong>{desired.elevationKnown && <StatusBadge status={assessment!.links.find(l => l.txId === desired.txId)!.status} />}</div>
               {desired.rejectionDb > 0 && <p className="field-note warning">Off-channel for {sensor.name} (−{formatNumber(desired.rejectionDb)} dB)</p>}
               <p className="field-note">C/I {desired.elevationKnown ? assessment!.links.find(l => l.txId === desired.txId)!.ciDb === Infinity ? '∞' : formatNumber(assessment!.links.find(l => l.txId === desired.txId)!.ciDb) : 'Unknown'} dB · Required {formatNumber(sensor.requiredCiDb)} dB</p>
-              <p className="field-note">{desired.clearance} · Diffraction {formatNumber(desired.propagationLossDb)} dB · {formatDistance(desired.distanceM)} 3D separation{desired.elevationKnown ? '' : '. Elevation unavailable for this path; terrain prediction is unknown.'}</p>
+              <p className="field-note">{clearanceText(desired.clearance, map.propagationModel !== 'terrain')} · Diffraction {formatNumber(desired.propagationLossDb)} dB · {formatDistance(desired.distanceM)} 3D separation{desired.elevationKnown ? '' : '. Elevation unavailable for this path; terrain prediction is unknown.'}</p>
             </div>)}
           </>
         ) : <p className="field-note">{effectiveObjective(map, sensor) === 'avoidance' ? 'Avoidance: every transmitter this receiver hears counts as an interferer.' : 'No intended transmitter available.'}</p>)}
@@ -218,7 +218,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
               {powerRange.maxDbm === Infinity && <p className="field-note">No upper limit from known receiver paths.</p>}
               {!infeasible && roundedBelowMin && <p className="field-note" role="status">Rounding the maximum down to 0.1 dBm would fall below the required minimum.</p>}
               {powerRange.unknownPaths > 0 && <p className="field-note" role="status">{powerRange.unknownPaths} paths unknown; power range is incomplete.</p>}
-              {!infeasible && <button type="button" className="ghost" disabled={!Number.isFinite(roundedMax) || roundedBelowMin || powerRange.unknownPaths > 0} onClick={() => onChange({ powerDbm: roundedMax })}>Set to max</button>}
+              {!infeasible && <button type="button" className="ghost" disabled={!Number.isFinite(roundedMax) || roundedBelowMin || powerRange.unknownPaths > 0} onClick={() => onChange({ powerDbm: roundedMax })}>Set to max{Number.isFinite(roundedMax) ? ` (${formatNumber(roundedMax, 1)} dBm)` : ''}</button>}
             </div>}
             <p className="field-note">{served.length ? `Serves ${served.map((p) => `${name(p.rxId)} (${assessments.get(p.rxId)!.links.find(l => l.txId === sensor.id)!.status.toLowerCase()})`).join(', ')}.` : 'No receiver has this transmitter as its intended link.'}</p>
             {served.filter(p => p.rejectionDb > 0).map(p => <p key={p.rxId} className="field-note warning">Off-channel for {name(p.rxId)} (−{formatNumber(p.rejectionDb)} dB)</p>)}

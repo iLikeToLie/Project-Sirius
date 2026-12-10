@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ScreeningStatus } from '../types';
+import type { Clearance } from '../lib/propagation';
 
-export function StatusBadge({ status }: { status: ScreeningStatus }) {
-  return <span className={`status status-${status.toLowerCase().replaceAll(' ', '-')}`}>{status}</span>;
+/** Plain words for a path's clearance, for display. */
+export const clearanceText = (clearance: Clearance | 'unknown', freeSpace = false): string =>
+  clearance === 'los' ? 'Clear line of sight'
+    : clearance === 'fresnel' ? 'Under 60% Fresnel clearance'
+      : clearance === 'obstructed' ? 'Line of sight blocked'
+        : freeSpace ? 'Free-space model (clearance not checked)' : 'Clearance unknown';
+
+/** `pending`: path data is still loading, so an invalid result means "not ready yet" rather than bad input. */
+export function StatusBadge({ status, pending = false }: { status: ScreeningStatus; pending?: boolean }) {
+  return <span className={`status status-${status.toLowerCase().replaceAll(' ', '-')}`}>{pending && status === 'Invalid input' ? 'Waiting for data' : status}</span>;
 }
 
 export function statusTone(status: ScreeningStatus): 'good' | 'safe' | 'warning' | 'danger' | 'neutral' {

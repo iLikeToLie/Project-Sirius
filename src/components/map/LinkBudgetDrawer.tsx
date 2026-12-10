@@ -7,7 +7,7 @@ import { calculateLink, formatNumber } from '../../lib/rf';
 import { groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, separationM, sharedManualLossDb, type PairResult } from '../../lib/sensors';
 import { rankInterferers, type ReceiverAssessment } from '../../lib/interference';
 import type { AppState, LinkInputs } from '../../types';
-import { CommitField, Metric, NumberField, StatusBadge, statusTone } from '../ui';
+import { clearanceText, CommitField, Metric, NumberField, StatusBadge, statusTone } from '../ui';
 import { PathProfileChart } from './PathProfileChart';
 import { RxMeterStack } from './RxMeterStack';
 import { SharedLossChip } from './LinkSettingsCard';
@@ -178,7 +178,7 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
           }}>{v === 'budget' ? 'Link budget' : 'Matrix'}</button>)}
       </div>}
       {open && view === 'matrix' && <div id="drawer-panel-matrix" role="tabpanel" aria-labelledby="drawer-tab-matrix" className="drawer-matrix-panel" tabIndex={0}>
-        <InterferenceMatrix map={map} pairs={pairs} assessments={assessments} onPin={pinMatrixCell} />
+        <InterferenceMatrix map={map} pairs={pairs} assessments={assessments} onPin={pinMatrixCell} eirpLimitDbm={state.calculator?.eirpLimitEnabled ? state.calculator.eirpLimitDbm : undefined} />
       </div>}
       {open && view === 'budget' && (
         <div className="drawer-body" id="drawer-panel-budget" role="tabpanel" aria-labelledby="drawer-tab-budget">
@@ -220,7 +220,7 @@ export const LinkBudgetDrawer = memo(function LinkBudgetDrawer({ state, pairs, a
               <Metric label="Interference margin" value={formatNumber(result.interferenceMarginDb)} unit="dB" note="Threshold minus received power" />
               {objective === 'avoidance' && <Metric label="Protected margin" value={known ? formatNumber(assessment.limitDbm - result.receivedPowerDbm) : 'Unknown'} unit="dB" note="Protected limit minus received power" />}
               <Metric label="Free-space path loss" value={formatNumber(result.fsplDb)} unit="dB" />
-              <Metric label="Diffraction loss" value={map.propagationModel === 'terrain' ? formatNumber(propagation.lossDb) : 'off'} unit={map.propagationModel === 'terrain' ? 'dB' : ''} note={map.propagationModel === 'terrain' ? `Clearance: ${propagation.clearance}${buildingsOf(groundAt) ? ' · terrain and buildings' : ''}` : 'Free-space model'} />
+              <Metric label="Diffraction loss" value={map.propagationModel === 'terrain' ? formatNumber(propagation.lossDb) : 'off'} unit={map.propagationModel === 'terrain' ? 'dB' : ''} note={map.propagationModel === 'terrain' ? `${clearanceText(propagation.clearance)}${buildingsOf(groundAt) ? ' (terrain and buildings)' : ''}` : 'Free-space model'} />
               {model.rejectionDb > 0 && <Metric label="Frequency rejection" value={formatNumber(model.rejectionDb)} unit="dB" />}
               <Metric label="Per-sensor polarization mismatch" value={formatNumber(model.polarizationDb)} unit="dB" note={`${pair.tx.polarization} → ${pair.rx.polarization}`} />
               <Metric label="Antenna pattern loss" value={formatNumber(model.pattern.totalDb)} unit="dB" note={patternNote(model.pattern)} />

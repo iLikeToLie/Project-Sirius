@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { freshDefaultState } from '../data/defaults';
 import type { MapScenario, ScreeningStatus } from '../types';
-import { newSectorModel, ZERO_PATTERN_LOSS } from './antenna';
+import { effectiveGainDbi, maxTxPowerForEirp, newSectorModel, ZERO_PATTERN_LOSS } from './antenna';
 import { offsetLatLon, SG_REFERENCE } from './geo';
 import { calculateLink } from './rf';
 import { evaluatePairs, receiverSummary, type PairResult } from './sensors';
@@ -518,5 +518,37 @@ describe('rotate suggestion', () => {
 
   it('gives no rotate suggestion when even the back lobe cannot clear the victim', () => {
     expect(build(500, { thresholdCutDb: 40 }).list.some(s => s.kind === 'rotate')).toBe(false);
+  });
+});
+
+describe('power advice and the EIRP limit', () => {
+  const build = () => {
+    const base: MapScenario = { ...state.map, defaultObjective: 'avoidance', propagationModel: 'free-space', sensors: [state.map.sensors[0], rx] };
+    const before = evaluatePairs(base, state.inputs, () => 0);
+    const victim = { ...rx, interferenceThresholdDbm: before[0].result.receivedPowerDbm - 5 };
+    const scenario = { ...base, sensors: [base.sensors[0], victim] };
+    const tx = scenario.sensors[0];
+    const advise = (eirpLimitDbm?: number) => mitigations(scenario, assessReceiver(scenario, victim, before), before, eirpLimitDbm).find(s => s.kind === 'power')!;
+    const eirpLimitFor = (maxPowerDbm: number) => maxPowerDbm + effectiveGainDbi(scenario, tx) - tx.cableLossDb;
+    return { tx, scenario, advise, eirpLimitFor };
+  };
+  const suggestedPower = (text: string) => Number(text.match(/to (-?[\d.]+) dBm/)![1]);
+
+  it('caps the suggested power at the EIRP limit when the limit is lower', () => {
+    const { tx, scenario, advise, eirpLimitFor } = build();
+    const uncapped = advise();
+    const capDbm = suggestedPower(uncapped.text) - 4;
+    const capped = advise(eirpLimitFor(capDbm));
+    expect(capped.text).toContain('and the EIRP limit');
+    expect(suggestedPower(capped.text)).toBeLessThanOrEqual(maxTxPowerForEirp(eirpLimitFor(capDbm), tx.cableLossDb, effectiveGainDbi(scenario, tx)));
+    expect(capped.deltaDb).toBeGreaterThan(uncapped.deltaDb);
+  });
+
+  it('leaves the advice unchanged when the EIRP limit is higher', () => {
+    const { advise, eirpLimitFor } = build();
+    const uncapped = advise();
+    const loose = advise(eirpLimitFor(suggestedPower(uncapped.text) + 10));
+    expect(loose.text).toBe(uncapped.text);
+    expect(loose.text).not.toContain('EIRP');
   });
 });

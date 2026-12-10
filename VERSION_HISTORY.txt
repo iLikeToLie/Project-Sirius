@@ -831,7 +831,7 @@ change (an interferer path is no longer judged as a desired link).
 Web Version 1.17.0 (based on workbook Version 3)
 Target deployment: https://iliketolie.github.io/Project-Sirius/
 Date: 2026-12-02
-Status: on branch claude/web-1.17.0; pull request to main.
+Status: merged to main (PR #21) and live.
 
 Function:
 Workflow, beginners and mobile: the third release from the 1.15.0 user
@@ -856,7 +856,39 @@ Key changes:
 - A coverage worker failure no longer leaves "Refining coverage..." stuck:
   the map shows Coverage failed with Retry. The Solve range card says what
   data it is waiting for and offers Retry on a tile failure.
-- 614 unit tests pass.
+- 614 unit tests pass. (Recount on 10 December: 608 tests across 42 files.)
 
 Calculation scope and limitations:
 No change to the Version 3 Friis engine, verdicts or scenario schema 10.
+
+-------------------------------------------------------------------------------
+Web Version 1.17.1 (based on workbook Version 3)
+Target deployment: https://iliketolie.github.io/Project-Sirius/
+Date: 2026-12-10
+Status: on branch claude/epic-franklin-vhndjg; not yet merged to main.
+
+Function:
+Fixes and plainer text from a user acceptance test of live 1.17.0
+(docs/uat-2026-12-10). No change to the Friis engine.
+
+Key changes:
+- A receiver's Possible fixes no longer suggests a transmitter power above
+  the scenario EIRP limit. When the limit is lower than the interference
+  target, the suggestion uses the limit and says so (UAT-09). The matrix's
+  first fix follows the same rule.
+- The Calculator shows Waiting for data instead of Invalid input while the
+  active path's terrain or building data is still loading (UAT-02).
+- Clearance is shown in words (Clear line of sight, Under 60% Fresnel
+  clearance, Line of sight blocked, Free-space model) instead of internal
+  codes in the Link budget drawer and the receiver card.
+- Labels: Polarization loss and Obstruction loss in Placements, Single ACR
+  value for the simple rejection model, and Set to max shows the value.
+- Help text, warnings and confirm prompts flagged in the test are rewritten
+  in plain sentences. Solve states how far EIRP is over the limit. The Guide
+  says what the app does first, splits its two longest items, and no longer
+  overstates how Solve applies the EIRP limit (UAT-08).
+- 612 unit tests pass across 43 files.
+
+Calculation scope and limitations:
+calculateLink, verdicts and scenario schema 10 are unchanged. Only the power
+suggested under Possible fixes changes, and only when an EIRP limit is set.

@@ -95,7 +95,7 @@ try {
   const powerCard = card.getByLabel('Transmitter power range');
   assert.match(await powerCard.innerText(), /Limited by .*protected limit/);
   const expectedMax = Math.floor((single.map.sensors[0].powerDbm - 1) * 10) / 10;
-  await powerCard.getByRole('button', { name: 'Set to max' }).click();
+  await powerCard.getByRole('button', { name: /^Set to max/ }).click();
   await page.waitForFunction(expected => JSON.parse(localStorage.getItem('friis-rf-planner-v3-state')).map.sensors.find(s => s.id === 'tx-0').powerDbm === expected, expectedMax);
   await page.locator('.sensor-list-card .sensor-row').filter({ hasText: single.map.sensors[1].name }).click();
   await card.locator('.status-below-interference-threshold').waitFor();
@@ -105,13 +105,13 @@ try {
   impossible.map.selectedId = 'tx-0';
   ({ card } = await open(impossible));
   assert.match(await card.getByLabel('Transmitter power range').innerText(), /other transmitters already reach this limit/);
-  assert.equal(await card.getByRole('button', { name: 'Set to max' }).isDisabled(), true);
+  assert.equal(await card.getByRole('button', { name: /^Set to max/ }).isDisabled(), true);
   const conflict = structuredClone(single);
   const served = { ...conflict.map.sensors[1], id: 'served-rx', name: 'Served', objective: 'desired', sensitivityDbm: -50 };
   conflict.map.sensors.push(served);
   ({ card } = await open(conflict));
   await card.getByText('No power level satisfies both; move or retune.').waitFor();
-  assert.equal(await card.getByRole('button', { name: 'Set to max' }).isDisabled(), true);
+  assert.equal(await card.getByRole('button', { name: /^Set to max/ }).isDisabled(), true);
   console.log('PASS exhausted aggregate allowance and conflicting bounds disable Set to max');
 
   const ciLimited = scenario(true);
@@ -126,7 +126,7 @@ try {
   assert.match(await drawer.locator('.rx-meter-stack').innerText(), /Unknown/);
   await page.locator('.sensor-list-card .sensor-row').filter({ hasText: 'T1' }).click();
   assert.match(await card.getByLabel('Transmitter power range').innerText(), /paths unknown; power range is incomplete/);
-  assert.equal(await card.getByRole('button', { name: 'Set to max' }).isDisabled(), true);
+  assert.equal(await card.getByRole('button', { name: /^Set to max/ }).isDisabled(), true);
   console.log('PASS unknown paths remain visible and excluded');
 
   await drawer.getByRole('tab', { name: 'Matrix', exact: true }).click();
