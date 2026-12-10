@@ -887,8 +887,22 @@ Key changes:
   in plain sentences. Solve states how far EIRP is over the limit. The Guide
   says what the app does first, splits its two longest items, and no longer
   overstates how Solve applies the EIRP limit (UAT-08).
-- 612 unit tests pass across 43 files.
+- Keyboard and screen reader: the sensor details tabs follow the standard
+  tabs pattern (arrow keys, Home and End, one Tab stop, tab panels) (UAT-05);
+  deleting a sensor moves focus to the next sensor or + Sensor (UAT-06); the
+  Placement legend can read out the class at the map centre (UAT-04).
+- Gain sweep curves differ by dash pattern as well as colour, and the data
+  preview lists every point (UAT-07).
+- Phone Placements: scenario names wrap, so Tower sector A and B are told
+  apart (UAT-01).
+- Fitting the map after an import leaves room for the Link budget drawer,
+  the side cards and marker labels (UAT-03).
+- Browser scripts in scripts/e2e brought up to date with 1.15 to 1.17
+  behaviour; 17 of 18 pass. building-tile-recovery still fails (one extra
+  tile request after backoff), as it does on live 1.17.0.
+- 620 unit tests pass across 43 files.
 
 Calculation scope and limitations:
 calculateLink, verdicts and scenario schema 10 are unchanged. Only the power
 suggested under Possible fixes changes, and only when an EIRP limit is set.
+The UAT-01 to UAT-07 fixes change layout, focus and text only.

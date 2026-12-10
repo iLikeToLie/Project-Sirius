@@ -160,7 +160,8 @@ Five simulated users (co-site planner, campus point-to-point engineer, event rad
 Seven simulated users drove the live site: the five from item 12 plus a keyboard-only user and a compliance reviewer. Codex wrote each user's Playwright script and judged the results against the source; Claude ran the scripts, because Chromium cannot start inside Codex's sandbox. After script fixes and reruns, 80 of 81 steps passed (the 81st is a file-picker harness timeout). 65 numbers were recomputed by hand and all matched. Full reports: `docs/uat-2026-12-10/` (start with `SUMMARY.md`).
 
 - **Open reports from item 12:** neither reproduced. Both sector wedges show on unselected sensors after import. An edit survived a page close 18 ms later in iPhone 13 emulation; a real iPhone tab close is still untested.
-- **Confirmed bugs (not fixed):**
+- **Fixed in web 1.17.1 (UAT fixes by Codex, checked by Claude):** UAT-01, UAT-03, UAT-04, UAT-05, UAT-06 and UAT-07.
+- **Confirmed bugs (fixed, list kept for reference):**
   - UAT-04 (moderate): Placement classes are colour-only, with no accessible readout.
   - UAT-05 (moderate): the selected-sensor tabs ignore arrow keys and lack tabpanel semantics.
   - UAT-06 (moderate): confirming a sensor delete drops keyboard focus to the page.
@@ -169,4 +170,4 @@ Seven simulated users drove the live site: the five from item 12 plus a keyboard
   - UAT-07 (low): gain sweep curves differ only by colour.
 - **Fixed in web 1.17.1 (on `claude/epic-franklin-vhndjg`, not merged):** UAT-09 (power advice now respects the EIRP limit), UAT-02 ("Waiting for data" while path data loads) and UAT-08, the Guide overstated how Solve applies the EIRP limit. The same branch rewrites the help text, warnings and confirm prompts that the users flagged, using the humanizer rules (see `docs/HANDOFF.md`).
 - **Labels (decided 10 Dec):** the flagged short labels were fixed in 1.17.1 ("Pol. loss", "Obstr. loss", "Set to max", "Simple (ACR)", raw clearance codes). Standard RF readouts such as "BORESIGHT EIRP" and "CLEARANCE AS % OF F1" are kept by decision.
-- **Follow-up:** update the e2e scripts `interference-avoidance.mjs` (stale `main` diff check) and `interference-workspace.mjs` (missing "Link" tab).
+- **Follow-ups:** `building-tile-recovery.mjs` fails because a failed building tile is requested once more after backoff (7 against 6, also on live 1.17.0). The receiver card's three-fix limit hides separation advice when power, channel and polarization fixes exist; decide whether separation should be shown. (The other stale e2e scripts were updated on 10 Dec.)
