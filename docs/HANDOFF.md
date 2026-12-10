@@ -7,9 +7,9 @@ Last updated 10 December 2026. Everything needed to continue this work on anothe
 | Item | State |
 |---|---|
 | Repository | `github.com/iLikeToLie/Project-Sirius` (renamed from `friis-rf-calculator`; GitHub forwards the old repo URL). |
-| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). Web **1.15.1** (UAT bug fixes) was pushed directly to `main` (`ae7eefe`) and is live. Web **1.16.0** and **1.17.0** (PR #21, `8ef6cb5`) are merged and live; the live page reported version 1.17.0 on 10 December. |
-| Branch to work from | **`claude/epic-franklin-vhndjg`**. It is `main` (web 1.17.0) plus web **1.17.1** (the 10 December wording pass and UAT fixes; PR #22 open against `main`, not merged, not live). Next planned release: web 1.18.0 (backlog item 13). |
-| Tests | 620 unit tests across 43 files on the session branch (1.17.1) and 608 across 42 on `main` (`node_modules/.bin/vitest run --dir src`, 10 December; the 614 recorded for 1.17.0 on 2 December was wrong). Earlier: 475 unit tests across 38 files (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
+| Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). Web **1.15.1** (UAT bug fixes) was pushed directly to `main` (`ae7eefe`) and is live. Web **1.16.0** and **1.17.0** (PR #21, `8ef6cb5`) are merged and live. Web **1.17.1** (PR #22, merge `81b0646`) is merged and live: the Pages run succeeded on 10 December and the live bundle reports 1.17.1. |
+| Branch to work from | **`main`** (web 1.17.1). `claude/epic-franklin-vhndjg` was merged in PR #22 and fast-forwarded to `main` (`81b0646`). Next planned release: web 1.18.0 (backlog item 13). |
+| Tests | 631 unit tests across 44 files on `main` (1.17.1, `npx vitest run`, 10 December; the 614 recorded for 1.17.0 on 2 December was wrong). Earlier: 475 unit tests across 38 files (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
 
 ### Recent work (10 December 2026)
 
@@ -24,7 +24,7 @@ After script fixes, 80 of 81 steps passed and 65 recomputed numbers matched. The
 - correct the Guide's account of how Solve applies the EIRP limit;
 - lead the Guide with what the app does, and split its two longest items.
 
-**Web 1.17.1 (commit `57892d3`, on the session branch, not merged).** The user approved fixing label groups 1 and 2 and keeping group 3 (standard RF terms such as BORESIGHT EIRP and CLEARANCE AS % OF F1). It contains:
+**Web 1.17.1 (commit `57892d3`; merged in PR #22).** The user approved fixing label groups 1 and 2 and keeping group 3 (standard RF terms such as BORESIGHT EIRP and CLEARANCE AS % OF F1). It contains:
 - UAT-09: "Possible fixes" now caps the power suggestion at the EIRP limit when the limit is on (`mitigations()` takes the limit; the Link workspace card and matrix pass it);
 - UAT-02: the status badge reads "Waiting for data" while terrain or building data loads, not "Invalid input";
 - clearance codes shown as words ("Clear line of sight" and so on) in the sensor card and drawer;
@@ -37,6 +37,13 @@ Checks: 612 tests in 43 files, `tsc -b` and `vite build` pass, and a browser che
 - 620 unit tests in 43 files; `tsc -b` and `vite build` pass.
 - Browser scripts: 12 of 18 were failing on both live 1.17.0 and the branch, mostly because import now asks to replace the scenario and Playwright dismissed the dialog. They are updated, and 17 of 18 now pass. `building-tile-recovery.mjs` then exposed a real quirk (a failed building tile was requested again by a later load); Codex fixed it in `useBuildingTiles.ts` and added a Retry button to the missing-buildings notice. All 18 scripts pass.
 - Observation for the user: the receiver card shows only the first three fixes (power, channel, polarization), so separation advice is not visible when those three exist.
+
+**PR #22 review fixes and merge (10 Dec).** The user's review of PR #22 raised one P2 and two P3 findings. Codex (via `codex:codex-rescue`) fixed them in `6bec083`; Claude re-ran the unit tests (631 in 44 files pass) and replied on each GitHub thread. Codex reported the production build passing; Claude did not re-run it.
+- P2: Fit all sensors falls back to reduced padding when the open panels are wider than the map, instead of doing nothing. The import auto-fit is only marked done after a fit succeeds, so it retries when panels close.
+- P3: the badges, received-power summary and elevation callout share one pending state; the callout no longer points to the Link workspace while path data loads, and unavailable data has its own message.
+- P3: avoidance wording in the Calculator and Link budget drawer now says received power should stay below the interference threshold minus the protection margin.
+- The user merged PR #22 (`81b0646`); the Pages deploy succeeded and the live bundle reports 1.17.1.
+- Hub `steer` and `notes` checked at session end: none pending.
 
 ### Earlier work (2 December 2026)
 
@@ -102,7 +109,8 @@ PR #19 review fixes make linked separation recalculate the full budget along the
 
 | Version | PR | What it added |
 |---|---|---|
-| 1.17.0 | (PR) | Map fit on load and import, Tilt toward target and map-card downtilt, Guide glossary, sticky phone navigation, phone Placements table, sweep reference lines, coverage worker recovery and Solve loading status. |
+| 1.17.1 | #22 | Second UAT fixes: fix suggestions respect the EIRP limit, Waiting for data while path data loads, clearance in words, plainer help text and Guide, tabs pattern and focus after delete, Placement readout, dashed sweep curves, phone name wrapping, map fit that measures panels and falls back when they crowd the map, building tile Retry. |
+| 1.17.0 | #21 | Map fit on load and import, Tilt toward target and map-card downtilt, Guide glossary, sticky phone navigation, phone Placements table, sweep reference lines, coverage worker recovery and Solve loading status. |
 | 1.16.0 | (direct to main) | Consistent answers: Calculator objective and verdict follow the workspace role (toggle edits the receiver), plain-language result summary, scenario-wide EIRP limit capping power range, Solve and Placement, Placement served-link C/I, shared-loss chip, practical mitigations, fuller copied budget. |
 | 1.15.1 | (direct to main) | UAT bug fixes: untouched number fields keep stored values (coordinates, frequency, azimuth, distance) and coordinates show full precision; avoidance receivers show their strongest interferer; Reset, Import and sensor delete confirm; "No feasible power" and a pattern-loss warning on the power range. |
 | 1.15.0 | #20 | Calculator redesign: Model inputs, sticky results rail with both verdicts, tabbed Analysis panel. |
@@ -125,7 +133,8 @@ PR #19 review fixes make linked separation recalculate the full budget along the
 
 ## Branches
 
-- `main`: released baseline; contains web 1.13.0 (PR #18).
+- `main`: released baseline; contains web 1.17.1 (PR #22).
+- `claude/epic-franklin-vhndjg`: web 1.17.1, merged (PR #22); fast-forwarded to `main`.
 - `claude/practical-turing-nywbaj`: web 1.12.0 (directional antennas), merged (PR #15). Kept for reference.
 - `feature/antenna-templates-perf`: web 1.13.0 (templates, hover preview, performance pass), merged (PR #18). Also merged: `feature/antenna-patterns-ui` (#17), `fix/building-tile-recovery` (#16).
 - Merged and kept for reference: `feature/v2-ui` (#1), `worktree-coverage-aesthetic` (#2), `integrate/consolidation` (#3), `feature/workspace-layout` (#4), `feature/suggestions` (#5), `fix/elevation-offline` (#6), `feature/multi-link-receivers` (via #3), `feature/interference-avoidance` (#9), `feature/ui-tweaks-bands-outline` (#10), `feature/map-performance` (#11), `claude/dreamy-bell-a3obkr` (#12), `feature/ui-fixes` (#13), `fix/e2e-stale-scripts`, `claude/hub-housekeeping-app-polish-vxhtc8` (#14).

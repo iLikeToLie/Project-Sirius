@@ -865,7 +865,7 @@ No change to the Version 3 Friis engine, verdicts or scenario schema 10.
 Web Version 1.17.1 (based on workbook Version 3)
 Target deployment: https://iliketolie.github.io/Project-Sirius/
 Date: 2026-12-10
-Status: on branch claude/epic-franklin-vhndjg; not yet merged to main.
+Status: merged to main (PR #22, 81b0646) and live on 2026-12-10.
 
 Function:
 Fixes and plainer text from a user acceptance test of live 1.17.0
@@ -901,7 +901,12 @@ Key changes:
   behaviour; all 18 pass.
 - A building tile that exhausts its retries is no longer requested again by
   a later map update; the missing-buildings notice has a Retry button.
-- 620 unit tests pass across 43 files.
+- Review fixes: Fit all sensors falls back to reduced padding when the open
+  panels are wider than the map, and an import fit that fails is retried
+  when panels close. The Calculator's summary and elevation callout follow
+  the same pending state as the badges. Avoidance text says received power
+  should stay below the interference threshold minus the protection margin.
+- 631 unit tests pass across 44 files.
 
 Calculation scope and limitations:
 calculateLink, verdicts and scenario schema 10 are unchanged. Only the power
