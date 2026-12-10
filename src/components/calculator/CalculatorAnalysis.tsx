@@ -84,7 +84,7 @@ export function ActivePathNotice({ pair, source }: { pair: Props['link']['pair']
   const issue = activePathIssue(pair, source);
   if (!issue) return null;
   const failed = issue === 'buildings failed' || issue === 'terrain failed';
-  return <p className="muted" role="status"><small>{failed ? pathMessages[issue] : 'Path data loading - results may change'}</small>
+  return <p className="muted" role="status"><small>{failed ? pathMessages[issue] : 'Loading path data. Results may change.'}</small>
     {failed && <> <RetryPath issue={issue} tx={pair?.tx} rx={pair?.rx} source={source} /></>}
   </p>;
 }
@@ -174,7 +174,7 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
     </select></label>}
     {desired && custom && <CommitField preservePrecision label="Margin above sensitivity" unit="dB" value={marginDb ?? inputs.fadeMarginTargetDb} onCommit={value => { setMarginDb(value); setError(''); return undefined; }} />}
     <p>{desired ? 'Target receive level' : 'Protected limit'} {reading(targetDbm, 'dBm')}</p>
-    <p className="muted">{pair ? `Recalculates the link budget at sampled distances along this bearing, up to ${reading(limitM, 'm')}. ${desired ? 'Shows the farthest passing sample after refinement.' : 'Shows the start of the passing samples that extend to the farthest verified distance.'}` : 'Manual separation uses free-space path loss with other losses held fixed.'}</p>
+    <p className="muted">{pair ? `Recalculates the link budget at sampled distances along this bearing, up to ${reading(limitM, 'm')}. ${desired ? 'Shows the farthest passing sample after refinement.' : 'Shows the nearest distance from which every sample passes, out to the farthest verified distance.'}` : 'Manual separation uses free-space path loss with other losses held fixed.'}</p>
     {!link.elevationKnown && <p className="muted">Elevation is unavailable for this link.</p>}
     {bearing?.coverageLimited && !bearing.waitingFor && Number.isFinite(bearing.verifiedToM) && bearing.verifiedToM < limitM &&
       <p className="muted">Verified out to {reading(bearing.verifiedToM / 1000, 'km')}. Terrain data is unavailable beyond that distance.</p>}
@@ -183,7 +183,7 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
         <h3>{desired ? 'Maximum slant range' : 'Minimum separation'}</h3>
         <strong role="status">{canApplyDistance ? reading(distanceM, 'm') : unavailable}</strong>
         {!distanceIssue && <p className="muted">{pair ? 'Along this bearing' : 'Free-space path'}</p>}
-        {canApplyDistance && solution.currentEirpOverageDb > 0 && <p className="field-note warning">Current EIRP is over the limit</p>}
+        {canApplyDistance && solution.currentEirpOverageDb > 0 && <p className="field-note warning">Current EIRP is {formatNumber(solution.currentEirpOverageDb)} dB over the limit. This distance uses the current power.</p>}
         <RetryPath issue={distanceIssue} tx={pair?.rx} rx={scanEnd} source={profileSource} />
         {apply('distanceM', distanceM, 'solved distance', canApplyDistance)}
       </div>
@@ -192,7 +192,7 @@ export function SolveTarget({ link, result, details, objective, editInput, profi
         <strong>{pathIssue ? pathMessages[pathIssue] : reading(solution.transmitPowerDbm, 'dBm')}</strong>
         <p className="muted">Fixed path losses</p>
         <RetryPath issue={pathIssue} tx={pair?.tx} rx={pair?.rx} source={profileSource} />
-        {solution.powerCappedByEirp && eirpLimitDbm !== undefined && <p className="field-note">Limited by EIRP limit ({formatNumber(eirpLimitDbm)} dBm)</p>}
+        {solution.powerCappedByEirp && eirpLimitDbm !== undefined && <p className="field-note">Capped by the {formatNumber(eirpLimitDbm)} dBm EIRP limit.</p>}
         {txPowerReason && <p className="field-note warning">{desired ? 'Infeasible: ' : ''}{txPowerReason}</p>}
         {apply('transmitPowerDbm', solution.transmitPowerDbm, 'solved Tx power', !pathIssue, txPowerReason)}
       </div>

@@ -65,7 +65,7 @@ export function LinkSettingsCard({ inputs, onChange, map, setMap, settings, upda
       <h3>Link settings</h3>
       <FrequencyControl frequencyGhz={inputs.frequencyGhz} onChange={(ghz) => onChange('frequencyGhz', ghz)} />
       <div className="loss-rows">
-        <NumberField label="Polarization" unit="dB" min={0} value={inputs.polarizationLossDb} onChange={(v) => onChange('polarizationLossDb', v)} help="Extra loss on every pair; per-sensor mismatch is added on top." />
+        <NumberField label="Polarization" unit="dB" min={0} value={inputs.polarizationLossDb} onChange={(v) => onChange('polarizationLossDb', v)} help="Applied to every pair. Any per-sensor mismatch is added on top." />
         <NumberField label="Environment" unit="dB" min={0} value={inputs.obstructionLossDb} onChange={(v) => onChange('obstructionLossDb', v)} />
         <NumberField label="Other" unit="dB" min={0} value={inputs.otherLossDb} onChange={(v) => onChange('otherLossDb', v)} />
       </div>
@@ -86,7 +86,7 @@ export function LinkSettingsCard({ inputs, onChange, map, setMap, settings, upda
       <label className="field"><span>Aggregate interference</span><select value={map.aggregateInterference} onChange={e => { const value = e.target.value as MapScenario['aggregateInterference']; setMap(m => ({ ...m, aggregateInterference: value })); }}>
         <option value="objective">Avoidance receivers only</option><option value="always">All receivers</option><option value="never">Off</option>
       </select></label>
-      <p className="field-note">Default frequency applies to sensors using the scenario default. Each sensor has its own bandwidth; receivers keep both ACR and mask settings when the model changes. Receivers can override the protection margin. Antenna gains and cable losses belong to each sensor.</p>
+      <p className="field-note">The default frequency applies to every sensor without its own frequency. Bandwidth, antenna gain and cable loss are set on each sensor. Receivers keep their ACR and mask values when you switch the rejection model, and each receiver can override the protection margin.</p>
     </section>
   );
 }

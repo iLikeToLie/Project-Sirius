@@ -40,7 +40,7 @@ export function TiltTowardTarget({ sensor, target, groundAt, useTerrain, onTilt 
   const rounded = Math.round(-elevationDeg(tx, rx, horizontalM) * 10) / 10;
   const tilt = Math.max(MIN_DOWNTILT_DEG, Math.min(MAX_DOWNTILT_DEG, rounded));
   const clamped = tilt !== rounded;
-  const help = `Sets downtilt to ${degrees(tilt)}. This updates downtilt once. Later moves keep the applied tilt.`;
+  const help = `Sets downtilt to ${degrees(tilt)}. This updates downtilt once: moving either sensor later keeps this tilt.`;
   return <div>
     <button type="button" className="ghost" title={help} onClick={() => onTilt(tilt)}>Tilt toward target</button>
     {clamped && <p className="field-note">Clamped to {degrees(tilt)} when applied.</p>}

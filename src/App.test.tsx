@@ -186,7 +186,7 @@ describe('scenario safeguards', () => {
     const { render, workspace, confirm, pin } = setup();
     const current = workspace().state;
     click(render(), 'Reset to defaults');
-    expect(confirm).toHaveBeenCalledWith('Reset everything to defaults? This clears Calculator inputs, placement rows, all map sensors and antenna models. Export first to keep a copy.');
+    expect(confirm).toHaveBeenCalledWith('Reset everything to defaults? This clears Calculator inputs, placement rows, all map sensors and antenna models. To keep them, cancel and export first.');
     expect(workspace().state).toBe(current);
     expect(workspace().pin).toEqual(pin);
     expect(workspace().replacement).toBe(0);
@@ -202,7 +202,7 @@ describe('scenario safeguards', () => {
     const current = workspace().state;
     const replacement = { ...current, inputs: { ...current.inputs, scenarioName: 'Replacement scenario' } };
     await importFile(JSON.stringify(replacement));
-    expect(confirm).toHaveBeenCalledWith('Replace the current scenario with replacement.json? Export first to keep a copy.');
+    expect(confirm).toHaveBeenCalledWith('Replace the current scenario with replacement.json? To keep the current one, cancel and export it first.');
     expect(workspace().state).toBe(current);
     expect(workspace().pin).toEqual(pin);
     expect(workspace().replacement).toBe(0);
@@ -729,7 +729,7 @@ describe('scenario-wide EIRP limit', () => {
     const render = () => renderToStaticMarkup(<SolveTarget link={link} result={result} details={calculatorDetails(state, link, result)} objective="desired" editInput={noop} solveState={state} open />);
     const limited = render();
     expect(limited).toContain('Exceeds the EIRP limit by');
-    expect(limited).toContain('Current EIRP is over the limit');
+    expect(limited).toContain('dB over the limit. This distance uses the current power.');
     const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*aria-label="Apply ${label}"[^>]*>`))?.[0];
     for (const label of ['solved Tx power', 'gain change to Tx']) {
       expect(button(limited, label)).toContain('disabled=""');
@@ -857,7 +857,7 @@ describe('copied clearance and mask help', () => {
 
   it('defines channel-centre offset and the overlap and first-step rules', () => {
     const html = renderToStaticMarkup(<RejectionMaskEditor mask={[{ offsetMhz: 20, rejectionDb: 30 }]} onChange={noop} />);
-    expect(html).toContain('Offset = absolute separation between the Tx and Rx channel centres (MHz). Overlapping channels use in-band overlap instead; below the first offset, the first rejection applies.');
+    expect(html).toContain('Offset is the gap in MHz between the Tx and Rx channel centres. Overlapping channels use the in-band overlap instead. Offsets below the first step use its rejection.');
   });
 });
 
@@ -1047,7 +1047,7 @@ describe('workspace link budget', () => {
     expect(renderDrawer(state, flat, pin).html).toContain(badge);
     expect(objectiveBadge(html)).toBe(badge);
     expect(html).toContain('Receives −105.02 dBm; protected limit −110.00 dBm. 4.98 dB over the limit.');
-    expect(html).toContain('RX-B treats this Tx as an interferer. Changing it edits RX-B.');
+    expect(html).toContain('RX-B treats this Tx as an interferer. Changing the objective here also changes it on RX-B.');
     expect(html).toContain('class="meter-marker threshold-marker"');
     expect(html).toContain('<p>Protected limit -110.00 dBm</p>');
 
@@ -1083,7 +1083,7 @@ describe('workspace link budget', () => {
     expect(renderDrawer(state, flat, null).html).toContain(badge);
     expect(objectiveBadge(html)).toBe(badge);
     expect(html).toContain('Target 15.00 dB');
-    expect(html).toContain('RX-B judges this link as desired. Changing it edits RX-B.');
+    expect(html).toContain('RX-B judges this link as desired. Changing the objective here also changes it on RX-B.');
     expect(html.indexOf(summary)).toBeGreaterThan(-1);
     expect(html.indexOf(summary)).toBeLessThan(html.indexOf('MODEL INPUTS'));
     expect(html.indexOf(badge, html.indexOf(summary))).toBeLessThan(html.indexOf('MODEL INPUTS'));
@@ -1519,9 +1519,9 @@ it('marks received power as provisional while the active building path is pendin
     return renderToStaticMarkup(<CalculatorView state={state} link={link} result={calculateLink(link.inputs)}
       profileSource={profileSource} objective={state.linkObjective} setObjective={noop} setState={noop} setInput={noop} editInput={noop} />);
   };
-  expect(render()).toContain('Path data loading - results may change');
+  expect(render()).toContain('Loading path data. Results may change.');
   ready = true;
-  expect(render()).not.toContain('Path data loading - results may change');
+  expect(render()).not.toContain('Loading path data. Results may change.');
 });
 
 describe('Calculator Analysis', () => {

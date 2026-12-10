@@ -191,7 +191,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
               <p className="field-note">{desired.clearance} · Diffraction {formatNumber(desired.propagationLossDb)} dB · {formatDistance(desired.distanceM)} 3D separation{desired.elevationKnown ? '' : '. Elevation unavailable for this path; terrain prediction is unknown.'}</p>
             </div>)}
           </>
-        ) : <p className="field-note">{effectiveObjective(map, sensor) === 'avoidance' ? 'Avoidance: every transmitter is assessed as interference.' : 'No intended transmitter available.'}</p>)}
+        ) : <p className="field-note">{effectiveObjective(map, sensor) === 'avoidance' ? 'Avoidance: every transmitter this receiver hears counts as an interferer.' : 'No intended transmitter available.'}</p>)}
 
         {suggestions.length > 0 && <div className="receiver-fixes">
           <p className="field-note"><b>Possible fixes</b></p>
@@ -214,7 +214,7 @@ export function SelectedSensorCard({ sensor, map, pairs, assessments, groundAt, 
                 <p className="field-note warning">This ceiling relies on {formatNumber(limitingPattern.totalDb)} dB of antenna pattern loss; re-pointing either antenna changes it.</p>
                 <p className="field-note">Tx {formatNumber(limitingPattern.txDb)} dB · Rx {formatNumber(limitingPattern.rxDb)} dB</p>
               </>}
-              {powerRange.minFor && <p className="field-note">Minimum required by {name(powerRange.minFor)} for sensitivity plus fade margin and required C/I.</p>}
+              {powerRange.minFor && <p className="field-note">Minimum set by {name(powerRange.minFor)}: it needs sensitivity plus the fade margin, and its required C/I.</p>}
               {powerRange.maxDbm === Infinity && <p className="field-note">No upper limit from known receiver paths.</p>}
               {!infeasible && roundedBelowMin && <p className="field-note" role="status">Rounding the maximum down to 0.1 dBm would fall below the required minimum.</p>}
               {powerRange.unknownPaths > 0 && <p className="field-note" role="status">{powerRange.unknownPaths} paths unknown; power range is incomplete.</p>}

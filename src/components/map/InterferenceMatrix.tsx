@@ -23,7 +23,7 @@ export const InterferenceMatrix = memo(function InterferenceMatrix({ map, pairs,
   return (
     <div className="interference-matrix">
       <table>
-        <caption>Interference matrix — desired: fade-adjusted link margin; interferer: protected margin. Select a cell to inspect its link budget.</caption>
+        <caption>Interference matrix. A desired link shows its margin over sensitivity plus the fade target; an interferer shows its margin below the protected limit. Select a cell to see its link budget.</caption>
         <thead><tr><th scope="col">Transmitter / Receiver</th>{receivers.map(rx => <th key={rx.id} scope="col">{rx.name}</th>)}</tr></thead>
         <tbody>{transmitters.map(tx => (
           <tr key={tx.id}><th scope="row">{tx.name}</th>{receivers.map(rx => {
