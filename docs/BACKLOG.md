@@ -161,13 +161,12 @@ Seven simulated users drove the live site: the five from item 12 plus a keyboard
 
 - **Open reports from item 12:** neither reproduced. Both sector wedges show on unselected sensors after import. An edit survived a page close 18 ms later in iPhone 13 emulation; a real iPhone tab close is still untested.
 - **Confirmed bugs (not fixed):**
-  - UAT-09 (moderate): a receiver's "Possible fixes" can suggest a transmitter power that is still over the EIRP limit (23.19 dBm against a 19.5 dBm cap). `mitigations()` in `src/lib/interference.ts` ignores the limit.
   - UAT-04 (moderate): Placement classes are colour-only, with no accessible readout.
   - UAT-05 (moderate): the selected-sensor tabs ignore arrow keys and lack tabpanel semantics.
   - UAT-06 (moderate): confirming a sensor delete drops keyboard focus to the page.
   - UAT-01 (low): the phone Placements table clips "Tower sector A" and "B" to the same text.
-  - UAT-02 (low): the Calculator shows "Invalid input" while valid defaults wait for terrain data.
   - UAT-03 (low): after import, the Link budget drawer covers a marker label.
   - UAT-07 (low): gain sweep curves differ only by colour.
-- **Fixed on `claude/epic-franklin-vhndjg` (wording pass, not released):** UAT-08, the Guide overstated how Solve applies the EIRP limit. The same branch rewrites the help text, warnings and confirm prompts that the users flagged, using the humanizer rules (see `docs/HANDOFF.md`).
-- **Waiting for a decision:** the users also flagged short labels and readouts (for example "Pol. loss (dB)", "Obstr. loss (dB)", "Set to max", "Simple (ACR)", "Clearance: los", "BORESIGHT EIRP", "CLEARANCE AS % OF F1"). `SUMMARY.md` lists each one with its source line and a suggested rewrite.
+- **Fixed in web 1.17.1 (on `claude/epic-franklin-vhndjg`, not merged):** UAT-09 (power advice now respects the EIRP limit), UAT-02 ("Waiting for data" while path data loads) and UAT-08, the Guide overstated how Solve applies the EIRP limit. The same branch rewrites the help text, warnings and confirm prompts that the users flagged, using the humanizer rules (see `docs/HANDOFF.md`).
+- **Labels (decided 10 Dec):** the flagged short labels were fixed in 1.17.1 ("Pol. loss", "Obstr. loss", "Set to max", "Simple (ACR)", raw clearance codes). Standard RF readouts such as "BORESIGHT EIRP" and "CLEARANCE AS % OF F1" are kept by decision.
+- **Follow-up:** update the e2e scripts `interference-avoidance.mjs` (stale `main` diff check) and `interference-workspace.mjs` (missing "Link" tab).

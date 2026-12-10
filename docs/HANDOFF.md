@@ -8,8 +8,8 @@ Last updated 10 December 2026. Everything needed to continue this work on anothe
 |---|---|
 | Repository | `github.com/iLikeToLie/Project-Sirius` (renamed from `friis-rf-calculator`; GitHub forwards the old repo URL). |
 | Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). Web **1.15.1** (UAT bug fixes) was pushed directly to `main` (`ae7eefe`) and is live. Web **1.16.0** and **1.17.0** (PR #21, `8ef6cb5`) are merged and live; the live page reported version 1.17.0 on 10 December. |
-| Branch to work from | **`claude/epic-franklin-vhndjg`**. It is `main` (web 1.17.0) plus the 10 December wording pass (two commits, not released). Next planned release: web 1.18.0 (backlog item 13). |
-| Tests | 608 unit tests across 42 files on `main` and on the session branch (`node_modules/.bin/vitest run --dir src`, 10 December; the 614 recorded for 1.17.0 on 2 December was wrong). Earlier: 475 unit tests across 38 files (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
+| Branch to work from | **`claude/epic-franklin-vhndjg`**. It is `main` (web 1.17.0) plus web **1.17.1** (the 10 December wording pass and UAT fixes; pushed, not merged to `main`, not live). Next planned release: web 1.18.0 (backlog item 13). |
+| Tests | 612 unit tests across 43 files on the session branch (1.17.1) and 608 across 42 on `main` (`node_modules/.bin/vitest run --dir src`, 10 December; the 614 recorded for 1.17.0 on 2 December was wrong). Earlier: 475 unit tests across 38 files (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
 
 ### Recent work (10 December 2026)
 
@@ -22,7 +22,13 @@ After script fixes, 80 of 81 steps passed and 65 recomputed numbers matched. The
 - correct the Guide's account of how Solve applies the EIRP limit;
 - lead the Guide with what the app does, and split its two longest items.
 
-Control labels were deliberately left unchanged until the user decides on them (backlog item 14), so the e2e scripts still match. The pass has 608 tests and `tsc -b` passing. It is not released and has no version bump yet.
+**Web 1.17.1 (commit `57892d3`, on the session branch, not merged).** The user approved fixing label groups 1 and 2 and keeping group 3 (standard RF terms such as BORESIGHT EIRP and CLEARANCE AS % OF F1). It contains:
+- UAT-09: "Possible fixes" now caps the power suggestion at the EIRP limit when the limit is on (`mitigations()` takes the limit; the Link workspace card and matrix pass it);
+- UAT-02: the status badge reads "Waiting for data" while terrain or building data loads, not "Invalid input";
+- clearance codes shown as words ("Clear line of sight" and so on) in the sensor card and drawer;
+- "Set to max" shows its value; "Pol. loss" and "Obstr. loss" spelled out; "Simple (ACR)" is now "Single ACR value".
+
+Checks: 612 tests in 43 files, `tsc -b` and `vite build` pass, and a browser check of the local preview showed the new text. The two e2e scripts whose "Set to max" selectors changed (`interference-avoidance.mjs`, `interference-workspace.mjs`) still fail for older reasons: the first compares against a stale local `main`, and the second times out on a "Link" tab and fails the same way against live 1.17.0. Both scripts need updating.
 
 ### Earlier work (2 December 2026)
 
