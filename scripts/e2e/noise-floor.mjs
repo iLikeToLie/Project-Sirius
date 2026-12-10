@@ -61,7 +61,7 @@ try {
   await open();
   assert.equal(await panel.getAttribute('open'), null);
   await panel.locator('summary').click();
-  assert.equal(await panel.getByLabel('Noise figure', { exact: false }).inputValue(), '6');
+  assert.equal(await panel.getByLabel('Noise figure', { exact: false }).inputValue(), '8', 'noise figure is saved per sensor');
   assert.equal(await panel.getByLabel('I/N', { exact: false }).inputValue(), '-6');
   assert.equal((await saved()).map.sensors[1].interferenceThresholdDbm, expectedCustom, 'applied threshold survives reload');
   await page.locator('.sensor-row').filter({ hasText: 'Rooftop TX-01' }).click();

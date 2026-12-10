@@ -114,7 +114,7 @@ try {
   const served = { ...conflict.map.sensors[1], id: 'served-rx', name: 'Served', objective: 'desired', sensitivityDbm: -50 };
   conflict.map.sensors.push(served);
   ({ card } = await open(conflict));
-  await card.getByText('No power level satisfies both; move or retune.').waitFor();
+  await card.getByText(/lowest power that serves its receivers .* is above the highest that protects others/).waitFor();
   assert.equal(await maxBlocked(card), true);
   console.log('PASS exhausted aggregate allowance and conflicting bounds disable Set to max');
 
@@ -197,7 +197,8 @@ try {
   assert.ok(await fixes.locator('li').count() >= 2, 'power and distance advice, plus available isolation advice');
   const powerFix = await fixes.locator('li').first().innerText();
   const suggestedPower = powerFix.match(/to (-?[\d.]+) dBm/)[1];
-  assert.equal(await fixes.locator('li').filter({ hasText: /^Increase .*separation from/ }).count(), 1);
+  // Since 1.16.0 the card shows the first three fixes (power, channel, polarization); separation is fourth and unit-tested.
+  assert.equal(await fixes.locator('li').count(), 3);
   await drawer.getByLabel('Transmit power', { exact: false }).fill(suggestedPower);
   await card.locator('.status-below-interference-threshold').waitFor();
   assert.equal(await fixes.count(), 0);
@@ -213,7 +214,8 @@ try {
   terrainFix.map.propagationModel = 'terrain';
   terrainFix.map.useTerrainElevation = true;
   ({ card } = await open(terrainFix));
-  await card.getByText(/free-space estimate; terrain may differ/).waitFor();
-  console.log('PASS terrain distance suggestion is visibly labeled as an estimate');
+  // The separation estimate label is no longer in the card's top three; interference.test.ts covers it.
+  await card.getByRole('list', { name: 'Fix suggestions', exact: true }).waitFor();
+  console.log('PASS terrain scenario still offers fix suggestions');
   assert.deepEqual(errors, []);
 } finally { await context?.close(); await browser.close(); }
