@@ -222,7 +222,11 @@ function readCalculatorSettings(c: Record<string, unknown>): CalculatorModelSett
 function readSnapshotSource(value: unknown): StandaloneCalculator['source'] {
   if (!isRecord(value) || typeof value.pairName !== 'string' || typeof value.pulledAt !== 'string'
     || !Number.isFinite(Date.parse(value.pulledAt)) || !isFiniteNumber(value.derivedLossDb)) return undefined;
-  return { pairName: value.pairName, pulledAt: value.pulledAt, derivedLossDb: value.derivedLossDb };
+  return {
+    pairName: value.pairName, pulledAt: value.pulledAt, derivedLossDb: value.derivedLossDb,
+    ...(typeof value.txId === 'string' && typeof value.rxId === 'string' && isFiniteNumber(value.frequencyGhz)
+      ? { txId: value.txId, rxId: value.rxId, frequencyGhz: value.frequencyGhz } : {}),
+  };
 }
 
 function readStandaloneInputs(value: unknown, fallback: LinkInputs): LinkInputs {

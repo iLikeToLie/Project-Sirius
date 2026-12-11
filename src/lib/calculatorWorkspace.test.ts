@@ -6,6 +6,7 @@ import { applyPushChanges, buildPushChanges, editStandaloneInput, pullSnapshot, 
 import { calculateLink } from './rf';
 import { evaluatePairs, separationM } from './sensors';
 import { validateImport } from './state';
+import { withBuildings } from './buildings';
 
 const flat = () => 0;
 const pulledAt = '2026-12-11T12:00:00.000Z';
@@ -51,7 +52,7 @@ describe('standalone Calculator', () => {
     const link = activeLinkDetails(state, groundAt);
     const path = evaluatePairs(state.map, state.inputs, groundAt)[0];
     const objective = linkedObjective(state.map, rx, path);
-    const next = pullSnapshot(state, link, objective, pulledAt);
+    const next = pullSnapshot(state, link, objective, pulledAt, groundAt);
     const snapshot = standaloneCalculator(next);
 
     for (const loss of [link.pattern.totalDb, link.propagationLossDb, link.rejectionDb, link.polarizationDb]) {
@@ -66,13 +67,33 @@ describe('standalone Calculator', () => {
     });
     expect(snapshot).toMatchObject({
       objective: 'avoidance', noiseFigureDb: 9, bandwidthMhz: 12, protectionMarginDb: 4, channel: { enabled: false },
-      source: { pairName: `${tx.name} → ${rx.name}`, pulledAt, derivedLossDb: link.derivedOtherLossDb },
+      source: { pairName: `${tx.name} → ${rx.name}`, pulledAt, derivedLossDb: link.derivedOtherLossDb, txId: tx.id, rxId: rx.id, frequencyGhz: 2.4 },
     });
+    // An unedited round trip keeps the 2.4/2.5 GHz endpoint separation.
+    const roundTrip = buildPushChanges(next, link.pair!, false, groundAt);
+    expect(roundTrip.changes.map(change => change.label)).not.toContain('Rx frequency override');
+    expect(roundTrip.changes.map(change => change.label)).not.toContain('Tx frequency override');
+    // An intentional frequency edit still applies to both endpoints.
+    const edited = buildPushChanges(editStandaloneInput(next, 'frequencyGhz', 2.45), link.pair!, false, groundAt);
+    expect(edited.changes.filter(change => change.label.endsWith('frequency override')).map(({ before, after }) => [before, after]))
+      .toEqual([[2.4, 2.45], [2.5, 2.45]]);
     expect(calculateLink(manualLinkDetails(snapshot.inputs, snapshot.channel).inputs)).toEqual(calculateLink(link.inputs));
     expect(validateImport(JSON.parse(JSON.stringify(next)))).toEqual(next);
     expect(next.map).toBe(state.map);
     tx.powerDbm += 10;
     expect(snapshot.inputs.transmitPowerDbm).toBe(tx.powerDbm - 10);
+  });
+
+  it('refuses to pull while building data for the path has failed', () => {
+    const state = freshDefaultState();
+    Object.assign(state.map, { propagationModel: 'terrain', buildings: true });
+    let failed = true;
+    const groundAt = withBuildings(flat, Object.assign(() => 0, { isPathFailed: () => failed, isPathKnown: () => !failed }));
+    const link = activeLinkDetails(state, groundAt);
+    expect(link.elevationKnown).toBe(true);
+    expect(pullSnapshot(state, link, 'desired', pulledAt, groundAt)).toBe(state);
+    failed = false;
+    expect(standaloneCalculator(pullSnapshot(state, activeLinkDetails(state, groundAt), 'desired', pulledAt, groundAt)).source?.pulledAt).toBe(pulledAt);
   });
 
   it('keeps standalone edits out of the shared inputs and workspace sensors', () => {
@@ -164,6 +185,31 @@ describe('push to workspace', () => {
     expect(updated.map.antennaModels).toBe(state.map.antennaModels);
     expect(updated.map.sensors.map(sensor => sensor.antenna.modelId)).toEqual([OMNI_MODEL_ID, OMNI_MODEL_ID]);
     expect(activeLinkDetails(updated, flat).inputs).toMatchObject({ txGainDbi: 8, rxGainDbi: 6 });
+  });
+
+  it('waits for terrain along the bearing before reporting a separation as unreachable', () => {
+    const state = editStandaloneInput(setup(), 'distanceM', 600);
+    state.map.useTerrainElevation = true;
+    state.map.sensors[0].aglM = 1000;
+    const [tx, rx] = state.map.sensors;
+    // Tx stands on 0 m ground and the far side of the bearing on 900 m. Before that loads, the solver reads 0 m,
+    // which makes 600 m look unreachable from a 1 km mast.
+    let loaded = false;
+    const atTx = (p: { lat: number; lon: number }) => p.lat === tx.lat && p.lon === tx.lon;
+    const atRx = (p: { lat: number; lon: number }) => p.lat === rx.lat && p.lon === rx.lon;
+    const groundAt = Object.assign(
+      (p: { lat: number; lon: number }) => atTx(p) ? 0 : loaded || atRx(p) ? 900 : null,
+      { isPending: (p: { lat: number; lon: number }) => !loaded && !atTx(p) && !atRx(p) },
+    );
+    const pair = { tx, rx };
+    const waiting = buildPushChanges(state, pair, true, groundAt);
+    expect(waiting.error).toBe('Waiting for path data along this bearing.');
+    expect(waiting.searchPath?.tx).toBe(waiting.tx);
+    expect(applyPushChanges(state, waiting)).toBe(state);
+    loaded = true;
+    const ready = buildPushChanges(state, pair, true, groundAt);
+    expect(ready.error).toBeUndefined();
+    expect(ready.changes.map(change => change.label)).toContain('3D separation (move Rx)');
   });
 
   it('keeps the whole push unapplied when the selected separation cannot be reached', () => {

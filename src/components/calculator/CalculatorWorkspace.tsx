@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { AppState, LinkObjective, StandaloneCalculator } from '../../types';
 import type { activeLinkDetails } from '../../lib/activeLink';
-import { applyPushChanges, buildPushChanges, pairName, pullSnapshot } from '../../lib/calculatorWorkspace';
+import { applyPushChanges, buildPushChanges, canPull, pairName, pullSnapshot } from '../../lib/calculatorWorkspace';
 import { ActivePathNotice, pathPending, type ProfileSource } from './CalculatorAnalysis';
 
 type Props = {
@@ -21,14 +21,14 @@ export function CalculatorWorkspace({ state, setState, standalone, link, objecti
   const name = pair ? pairName(pair) : '';
   const source = standalone.source;
   const plan = open && pair ? buildPushChanges(state, pair, moveRx, profileSource.groundAt) : undefined;
-  const candidatePair = plan?.candidate ? { tx: plan.tx, rx: plan.candidate } : null;
+  const candidatePair = plan?.candidate ? { tx: plan.tx, rx: plan.candidate } : plan?.searchPath ?? null;
   const reading = (value: number | string, unit: string) => typeof value === 'number' ? `${value} ${unit}` : value;
 
   return <section className="calculator-workspace" aria-label="Calculator workspace transfer">
     <div className="calculator-workspace-actions">
-      <button className="ghost" type="button" disabled={!pair || !link.elevationKnown || pathPending(pair, profileSource)} onClick={() => {
+      <button className="ghost" type="button" disabled={!canPull(state.map, link, profileSource.groundAt)} onClick={() => {
         const pulledAt = new Date().toISOString();
-        setState(current => pullSnapshot(current, link, objective, pulledAt));
+        setState(current => pullSnapshot(current, link, objective, pulledAt, profileSource.groundAt));
       }}>Pull from workspace</button>
       <button className="ghost" type="button" disabled={!pair} onClick={() => {
         setMoveRx(false);

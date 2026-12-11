@@ -930,13 +930,17 @@ Key changes:
   pattern attenuation.
 - Push to workspace previews each sensor change before applying it. Frequency
   becomes an override on each endpoint unless that endpoint already uses the
-  same shared frequency. Directional gains are skipped. Only
+  same shared frequency, or the snapshot's frequency is unchanged. Directional gains are skipped. Only
   the distance checkbox moves Rx along its current bearing from Tx.
 - Schema 11 keeps standalone inputs and manual settings separate. Older
   scenarios seed them from their saved settings and retain their linked data.
 - In Standalone, the link graphic is headed Standalone link view instead of
   Live link view.
-- 639 unit tests pass across 45 files, and the production build passes.
+- Pull needs complete terrain and building data for the pair. Pushing an
+  unedited snapshot back to its own pair keeps each endpoint's frequency.
+  Moving Rx waits for terrain along the bearing before reporting that a
+  separation cannot be reached.
+- 641 unit tests pass across 45 files, and the production build passes.
   Five browser scripts pass against the local preview.
 
 Calculation scope and limitations:

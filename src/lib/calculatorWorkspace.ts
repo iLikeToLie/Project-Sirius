@@ -6,6 +6,7 @@ import { pathDataIssue } from './calculatorExtras';
 import type { GroundAt } from './elevation';
 import { effectiveMarginDb } from './interference';
 import { DEFAULT_RECEIVER_NOISE_FIGURE_DB } from './isolation';
+import { toLatLon, toLocalM } from './geo';
 import { groundOf, separationM } from './sensors';
 
 export function standaloneCalculator(state: AppState): StandaloneCalculator {
@@ -23,9 +24,16 @@ export function editStandaloneInput<K extends keyof LinkInputs>(state: AppState,
 
 export const pairName = ({ tx, rx }: Pair) => `${tx.name || 'Tx'} → ${rx.name || 'Rx'}`;
 
-export function pullSnapshot(state: AppState, link: ReturnType<typeof activeLinkDetails>, objective: LinkObjective, pulledAt: string): AppState {
-  const { pair, elevationKnown, inputs, derivedOtherLossDb } = link;
-  if (!pair || !elevationKnown || !Number.isFinite(inputs.otherLossDb)) return state;
+/** A snapshot freezes path losses, so it needs complete terrain and building data, not merely none loading. */
+export function canPull(map: AppState['map'], link: ReturnType<typeof activeLinkDetails>, groundAt: GroundAt) {
+  const { pair, elevationKnown, inputs } = link;
+  return Boolean(pair && elevationKnown && Number.isFinite(inputs.otherLossDb)
+    && !pathDataIssue(pair.tx, pair.rx, groundAt, map.useTerrainElevation));
+}
+
+export function pullSnapshot(state: AppState, link: ReturnType<typeof activeLinkDetails>, objective: LinkObjective, pulledAt: string, groundAt: GroundAt): AppState {
+  const { pair, inputs, derivedOtherLossDb } = link;
+  if (!pair || !canPull(state.map, link, groundAt)) return state;
   return updateStandalone(state, settings => ({
     ...settings,
     // Resolved inputs already include pattern attenuation and the other path losses exactly once.
@@ -35,7 +43,7 @@ export function pullSnapshot(state: AppState, link: ReturnType<typeof activeLink
     protectionMarginDb: effectiveMarginDb(state.map, pair.rx),
     bandwidthMhz: pair.rx.bandwidthMhz,
     noiseFigureDb: pair.rx.noiseFigureDb ?? DEFAULT_RECEIVER_NOISE_FIGURE_DB,
-    source: { pairName: pairName(pair), pulledAt, derivedLossDb: derivedOtherLossDb },
+    source: { pairName: pairName(pair), pulledAt, derivedLossDb: derivedOtherLossDb, txId: pair.tx.id, rxId: pair.rx.id, frequencyGhz: inputs.frequencyGhz },
   }));
 }
 
@@ -44,7 +52,9 @@ type Change = { label: string; before: Reading; after: Reading; unit: string };
 type NumericSensorField = 'powerDbm' | 'gainDbi' | 'cableLossDb' | 'sensitivityDbm' | 'interferenceThresholdDbm' | 'fadeMarginTargetDb';
 
 export function buildPushChanges(state: AppState, pair: Pair, moveRx: boolean, groundAt: GroundAt) {
-  const { inputs } = standaloneCalculator(state);
+  const { inputs, source } = standaloneCalculator(state);
+  // A snapshot pushed back to its own pair with its pulled frequency keeps each endpoint's own frequency.
+  const keepFrequencies = source?.txId === pair.tx.id && source.rxId === pair.rx.id && source.frequencyGhz === inputs.frequencyGhz;
   const { map } = state;
   const changes: Change[] = [];
   const notes: string[] = [];
@@ -54,6 +64,7 @@ export function buildPushChanges(state: AppState, pair: Pair, moveRx: boolean, g
     && [inputs.txLossDb, inputs.rxLossDb, inputs.fadeMarginTargetDb].every(value => value >= 0)
     ? undefined : 'Check the standalone frequency, gains, power, cable losses, sensitivity, threshold and fade target.';
   let candidate: Sensor | undefined;
+  let searchPath: Pair | undefined;
   const tx = { ...pair.tx };
   const rx = { ...pair.rx };
   const record = (label: string, before: Reading, after: Reading, unit: string) => {
@@ -83,7 +94,7 @@ export function buildPushChanges(state: AppState, pair: Pair, moveRx: boolean, g
     }
     set(sensor, 'cableLossDb', loss, `${role} cable loss`, 'dB');
     // A sensor on the shared frequency already uses this value, so leave it shared.
-    if (sensor.frequencyGhz !== 'default' || state.inputs.frequencyGhz !== inputs.frequencyGhz) {
+    if (!keepFrequencies && (sensor.frequencyGhz !== 'default' || state.inputs.frequencyGhz !== inputs.frequencyGhz)) {
       const before = sensor.frequencyGhz === 'default' ? `Shared (${state.inputs.frequencyGhz} GHz)` : sensor.frequencyGhz;
       record(`${role} frequency override`, before, inputs.frequencyGhz, 'GHz');
       sensor.frequencyGhz = inputs.frequencyGhz;
@@ -97,8 +108,13 @@ export function buildPushChanges(state: AppState, pair: Pair, moveRx: boolean, g
     const before = separationM(tx, rx, groundAt, map.useTerrainElevation);
     if (Math.abs(before - inputs.distanceM) > 0.00001) {
       const moved = moveAlongBearing(map, pair, 'rx', inputs.distanceM, groundAt);
-      if (!moved.ok) error = moved.reason;
-      else {
+      if (!moved.ok) {
+        // The solver reads unknown ground as zero, so only trust a failure once the bearing's terrain is known.
+        searchPath = { tx, rx: { ...rx, ...searchEnd(tx, rx, inputs.distanceM) } };
+        const issue = pathDataIssue(searchPath.tx, searchPath.rx, groundAt, map.useTerrainElevation);
+        error = issue === 'terrain pending' || issue === 'buildings pending' ? 'Waiting for path data along this bearing.'
+          : issue ? 'Path data is unavailable along this bearing, so the separation cannot be checked.' : moved.reason;
+      } else {
         candidate = moved.sensor;
         if ([tx, candidate].some(sensor => groundOf(sensor, groundAt, map.useTerrainElevation) === null)
           || pathDataIssue(tx, candidate, groundAt, map.useTerrainElevation)
@@ -113,7 +129,15 @@ export function buildPushChanges(state: AppState, pair: Pair, moveRx: boolean, g
     }
   }
 
-  return { changes, notes, error, tx, rx, candidate };
+  return { changes, notes, error, tx, rx, candidate, searchPath };
+}
+
+/** Rx can sit no farther than the requested 3D separation from Tx horizontally, so the search ends there. */
+function searchEnd(tx: Sensor, rx: Sensor, distanceM: number) {
+  const a = toLocalM(tx), b = toLocalM(rx);
+  const length = Math.hypot(b.xM - a.xM, b.yM - a.yM) || 1;
+  const reach = distanceM + 1;
+  return toLatLon({ xM: a.xM + (b.xM - a.xM) / length * reach, yM: a.yM + (b.yM - a.yM) / length * reach });
 }
 
 export function applyPushChanges(state: AppState, { changes, error, tx, rx }: ReturnType<typeof buildPushChanges>): AppState {

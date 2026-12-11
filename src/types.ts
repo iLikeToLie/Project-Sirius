@@ -178,7 +178,7 @@ export interface CalculatorModelSettings {
 export interface StandaloneCalculator extends CalculatorModelSettings {
   inputs: LinkInputs;
   objective: LinkObjective;
-  source?: { pairName: string; pulledAt: string; derivedLossDb: number };
+  source?: { pairName: string; pulledAt: string; derivedLossDb: number; txId?: string; rxId?: string; frequencyGhz?: number };
 }
 
 export interface CalculatorSettings extends CalculatorModelSettings {
