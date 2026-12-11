@@ -4,7 +4,7 @@ import { buildingsOf } from './buildings';
 import type { GroundAt } from './elevation';
 import { toLatLon, toLocalM } from './geo';
 import { pairVerdict, rankInterferers, type ReceiverAssessment } from './interference';
-import { solveTxAlongBearing } from './linkGeometry';
+import { radialSearchEnd, solveTxAlongBearing } from './linkGeometry';
 import { applyAimTracking, findModel, OMNI_MODEL_ID, ZERO_PATTERN_LOSS } from './antenna';
 import { effectiveObjective, evaluatePairs, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
 
@@ -162,13 +162,18 @@ export function moveAlongBearing(map: MapScenario, pair: Pair, moving: 'tx' | 'r
   const mover = pair[moving];
   const fixed = pair[moving === 'tx' ? 'rx' : 'tx'];
   const local = (sensor: Sensor) => ({ ...toLocalM(sensor), aglM: sensor.aglM });
-  const solved = solveTxAlongBearing({
+  const input = {
     tx: local(mover),
     rx: local(fixed),
-    groundAt: (xM, yM, role) => groundOf({ ...toLatLon({ xM, yM }), mount: (role === 'tx' ? mover : fixed).mount }, groundAt, map.useTerrainElevation) ?? 0,
+    groundAt: (xM: number, yM: number, role: 'tx' | 'rx') => groundOf({ ...toLatLon({ xM, yM }), mount: (role === 'tx' ? mover : fixed).mount }, groundAt, map.useTerrainElevation) ?? 0,
     flat: !map.useTerrainElevation && !buildingsOf(groundAt),
-  }, distanceM);
-  if (!solved.ok) return solved;
+  };
+  const solved = solveTxAlongBearing(input, distanceM);
+  if (!solved.ok) {
+    // Unknown ground reads as zero, so a failure is only final once the scanned stretch has data.
+    const searchEnd = !input.flat && Number.isFinite(distanceM) && distanceM > 0 ? toLatLon(radialSearchEnd(input, distanceM)) : undefined;
+    return { ...solved, searchEnd };
+  }
   return { ok: true as const, sensor: { ...mover, ...toLatLon(solved.tx) } };
 }
 

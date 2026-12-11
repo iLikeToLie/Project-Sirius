@@ -6,7 +6,6 @@ import { pathDataIssue } from './calculatorExtras';
 import type { GroundAt } from './elevation';
 import { effectiveMarginDb } from './interference';
 import { DEFAULT_RECEIVER_NOISE_FIGURE_DB } from './isolation';
-import { toLatLon, toLocalM } from './geo';
 import { groundOf, separationM } from './sensors';
 
 export function standaloneCalculator(state: AppState): StandaloneCalculator {
@@ -104,14 +103,15 @@ export function buildPushChanges(state: AppState, pair: Pair, moveRx: boolean, g
   set(rx, 'interferenceThresholdDbm', inputs.interferenceThresholdDbm, 'Rx interference threshold', 'dBm');
   set(rx, 'fadeMarginTargetDb', inputs.fadeMarginTargetDb, 'Rx fade margin target', 'dB');
 
+  if (moveRx && !error && !(Number.isFinite(inputs.distanceM) && inputs.distanceM > 0)) error = 'Enter a separation greater than zero.';
   if (moveRx && !error) {
     const before = separationM(tx, rx, groundAt, map.useTerrainElevation);
     if (Math.abs(before - inputs.distanceM) > 0.00001) {
       const moved = moveAlongBearing(map, pair, 'rx', inputs.distanceM, groundAt);
       if (!moved.ok) {
         // The solver reads unknown ground as zero, so only trust a failure once the bearing's terrain is known.
-        searchPath = { tx, rx: { ...rx, ...searchEnd(tx, rx, inputs.distanceM) } };
-        const issue = pathDataIssue(searchPath.tx, searchPath.rx, groundAt, map.useTerrainElevation);
+        searchPath = moved.searchEnd && { tx, rx: { ...rx, ...moved.searchEnd } };
+        const issue = searchPath && pathDataIssue(searchPath.tx, searchPath.rx, groundAt, map.useTerrainElevation);
         error = issue === 'terrain pending' || issue === 'buildings pending' ? 'Waiting for path data along this bearing.'
           : issue ? 'Path data is unavailable along this bearing, so the separation cannot be checked.' : moved.reason;
       } else {
@@ -130,14 +130,6 @@ export function buildPushChanges(state: AppState, pair: Pair, moveRx: boolean, g
   }
 
   return { changes, notes, error, tx, rx, candidate, searchPath };
-}
-
-/** Rx can sit no farther than the requested 3D separation from Tx horizontally, so the search ends there. */
-function searchEnd(tx: Sensor, rx: Sensor, distanceM: number) {
-  const a = toLocalM(tx), b = toLocalM(rx);
-  const length = Math.hypot(b.xM - a.xM, b.yM - a.yM) || 1;
-  const reach = distanceM + 1;
-  return toLatLon({ xM: a.xM + (b.xM - a.xM) / length * reach, yM: a.yM + (b.yM - a.yM) / length * reach });
 }
 
 export function applyPushChanges(state: AppState, { changes, error, tx, rx }: ReturnType<typeof buildPushChanges>): AppState {

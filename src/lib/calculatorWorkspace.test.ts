@@ -7,6 +7,8 @@ import { calculateLink } from './rf';
 import { evaluatePairs, separationM } from './sensors';
 import { validateImport } from './state';
 import { withBuildings } from './buildings';
+import { toLocalM } from './geo';
+import { WORLD_LIMIT_M } from './terrain';
 
 const flat = () => 0;
 const pulledAt = '2026-12-11T12:00:00.000Z';
@@ -208,6 +210,46 @@ describe('push to workspace', () => {
     expect(applyPushChanges(state, waiting)).toBe(state);
     loaded = true;
     const ready = buildPushChanges(state, pair, true, groundAt);
+    expect(ready.error).toBeUndefined();
+    expect(ready.changes.map(change => change.label)).toContain('3D separation (move Rx)');
+  });
+
+  it('bounds the bearing data request to the solver search for a huge separation', () => {
+    const state = editStandaloneInput(setup(), 'distanceM', 1e12);
+    state.map.useTerrainElevation = true;
+    const [tx, rx] = state.map.sensors;
+    const known = (p: { lat: number; lon: number }) => (p.lat === tx.lat && p.lon === tx.lon) || (p.lat === rx.lat && p.lon === rx.lon);
+    const groundAt = Object.assign((p: { lat: number; lon: number }) => known(p) ? 0 : null, { isPending: (p: { lat: number; lon: number }) => !known(p) });
+    const plan = buildPushChanges(state, { tx, rx }, true, groundAt);
+    const end = toLocalM(plan.searchPath!.rx);
+    expect(Math.max(Math.abs(end.xM), Math.abs(end.yM))).toBeLessThanOrEqual(WORLD_LIMIT_M + 1e-3);
+    expect(applyPushChanges(state, plan)).toBe(state);
+    for (const distanceM of [Infinity, Number.NaN, -5]) {
+      const invalid = buildPushChanges(editStandaloneInput(state, 'distanceM', distanceM), { tx, rx }, true, groundAt);
+      expect(invalid.searchPath).toBeUndefined();
+      expect(invalid.error).toBeDefined();
+    }
+  });
+
+  it('searches west like the solver when Tx and Rx share a position', () => {
+    const state = editStandaloneInput(setup(), 'distanceM', 600);
+    state.map.useTerrainElevation = true;
+    state.map.sensors[1] = { ...state.map.sensors[1], lat: state.map.sensors[0].lat, lon: state.map.sensors[0].lon };
+    state.map.sensors[0].aglM = 1000;
+    const [tx, rx] = state.map.sensors;
+    let loaded = false;
+    const atSite = (p: { lat: number; lon: number }) => p.lat === tx.lat && p.lon === tx.lon;
+    const groundAt = Object.assign(
+      (p: { lat: number; lon: number }) => atSite(p) ? 0 : loaded ? 900 : null,
+      { isPending: (p: { lat: number; lon: number }) => !loaded && !atSite(p) },
+    );
+    const waiting = buildPushChanges(state, { tx, rx }, true, groundAt);
+    expect(waiting.error).toBe('Waiting for path data along this bearing.');
+    const [from, to] = [toLocalM(tx), toLocalM(waiting.searchPath!.rx)];
+    expect(from.xM - to.xM).toBeCloseTo(600, 3);
+    expect(to.yM).toBeCloseTo(from.yM, 3);
+    loaded = true;
+    const ready = buildPushChanges(state, { tx, rx }, true, groundAt);
     expect(ready.error).toBeUndefined();
     expect(ready.changes.map(change => change.label)).toContain('3D separation (move Rx)');
   });

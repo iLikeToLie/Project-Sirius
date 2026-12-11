@@ -940,7 +940,8 @@ Key changes:
   unedited snapshot back to its own pair keeps each endpoint's frequency.
   Moving Rx waits for terrain along the bearing before reporting that a
   separation cannot be reached.
-- 641 unit tests pass across 45 files, and the production build passes.
+  That terrain request covers only the stretch the solver scans.
+- 643 unit tests pass across 45 files, and the production build passes.
   Five browser scripts pass against the local preview.
 
 Calculation scope and limitations:
