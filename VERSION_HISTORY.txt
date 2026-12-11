@@ -912,3 +912,30 @@ Calculation scope and limitations:
 calculateLink, verdicts and scenario schema 10 are unchanged. Only the power
 suggested under Possible fixes changes, and only when an EIRP limit is set.
 The UAT-01 to UAT-07 fixes change layout, focus and text only.
+
+-------------------------------------------------------------------------------
+Web Version 1.18.0 (based on workbook Version 3)
+Target deployment: https://iliketolie.github.io/Project-Sirius/
+Date: 2026-12-11
+Status: implemented in the working tree on claude/epic-franklin-vhndjg.
+
+Function:
+Use the Calculator independently or edit the active Link workspace pair live.
+
+Key changes:
+- Standalone is the default, and the Calculator remembers the selected mode on
+  this device. The distance sweep, gain sweep and Placements follow that mode.
+- Pull from workspace takes a frozen snapshot with the source pair and time.
+  Other loss includes the pair's diffraction, rejection, polarization and
+  pattern attenuation.
+- Push to workspace previews each sensor change before applying it. Frequency
+  becomes an override on each endpoint. Directional gains are skipped. Only
+  the distance checkbox moves Rx along its current bearing from Tx.
+- Schema 11 keeps standalone inputs and manual settings separate. Older
+  scenarios seed them from their saved settings and retain their linked data.
+- 638 unit tests pass across 45 files, and the production build passes.
+  Browser verification is pending.
+
+Calculation scope and limitations:
+The Version 3 Friis engine is unchanged. Pulled losses remain fixed when the
+standalone inputs change. The snapshot is available when path data is ready.

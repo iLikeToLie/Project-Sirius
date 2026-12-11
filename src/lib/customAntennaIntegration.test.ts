@@ -15,7 +15,7 @@ const pattern = () => resolveAntenna({ antennaModels: [model()] }, { ...freshDef
 
 it('upgrades schema 8 unchanged and round-trips schema 10, retaining sorted inactive cuts', () => {
   const state = freshDefaultState();
-  expect(state.schemaVersion).toBe(10);
+  expect(state.schemaVersion).toBe(11);
   expect(normalizeState({ ...state, schemaVersion: 8 })).toEqual(state);
   state.map.antennaModels = [model()];
   state.map.sensors[0].antenna.modelId = 'ant-1';

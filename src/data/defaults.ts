@@ -100,8 +100,8 @@ export const DEFAULT_CALCULATOR: CalculatorSettings & { channel: CalculatorChann
 };
 
 export const DEFAULT_STATE: AppState = {
-  schemaVersion: 10,
-  calculator: DEFAULT_CALCULATOR,
+  schemaVersion: 11,
+  calculator: { ...DEFAULT_CALCULATOR, standalone: { ...DEFAULT_CALCULATOR, inputs: { ...DEFAULT_INPUTS }, objective: 'desired' } },
   linkObjective: 'desired',
   inputs: DEFAULT_INPUTS,
   distanceSweep: { minDistanceM: 10, maxDistanceM: 2000, stepM: 10 },

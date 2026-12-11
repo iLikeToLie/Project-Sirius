@@ -7,6 +7,7 @@ A browser-based RF link-budget and interference-screening tool using the Friis f
 ## Web calculator features
 
 - Main link-budget calculator with FSPL, wavelength, received power, total losses, link margin, interference-threshold margin, and screening status.
+- Standalone Calculator inputs are saved with the scenario. Choose Linked to workspace for live pair edits, pull a frozen snapshot, or review and confirm a push to the active pair. Sweeps and placements follow Calculator mode.
 - Link-objective toggle for **Desired communication** versus **Interference avoidance**, with status logic appropriate to each use case.
 - Dynamic Tx-to-Rx graphic with antenna symbols, stylized beams, distance, endpoint power and gain, cable losses, propagation losses, status animation, receiver thresholds, and an Rx power meter.
 - Objective-aware Rx meter: desired communication compares received power with sensitivity and the required receive level; interference avoidance compares it with sensitivity and the interference threshold. Both show the protected limit.
@@ -26,14 +27,14 @@ A browser-based RF link-budget and interference-screening tool using the Friis f
 - Distance sweep with received-power, sensitivity, and interference-threshold curves.
 - Antenna-gain sweep with a Tx/Rx selector and three editable comparison distances.
 - Ten-row placement comparison with editable gains, distances, losses, rankings, and statuses.
-- Automatic device-local saving plus JSON scenario import/export (schema 10). Older files receive defaults for new fields; schema 6 files open with buildings off, and every sensor from a file before schema 8 starts on the Omni antenna model. Received powers are preserved with default frequency and polarization; interference statuses can change under the new margin and aggregation defaults. Scenarios from 1.5.0 and earlier open with the terrain model; 1.4.0 and earlier open as two map sensors with terrain elevation off.
+- Automatic device-local saving plus JSON scenario import/export (schema 11). Older files receive defaults for new fields; schema 6 files open with buildings off, and every sensor from a file before schema 8 starts on the Omni antenna model. Received powers are preserved with default frequency and polarization; interference statuses can change under the new margin and aggregation defaults. Scenarios from 1.5.0 and earlier open with the terrain model; 1.4.0 and earlier open as two map sensors with terrain elevation off.
 - Responsive layout for desktop, tablet, and mobile browsers.
 - Mission-control interface with monospaced editorial typography, deep-space surfaces, solar-amber emphasis, compact instrument controls, and accessible status colours.
 - Automated tests against known Version 3 workbook results.
 
 The objective toggle changes status interpretation only; it does not change the Friis power calculation. The web version intentionally does **not** include the Version 4 antenna-pattern and off-axis-gain model.
 
-The Calculator evaluates one Tx-to-Rx link. Its operating frequency comes from the active transmitter, which defaults to the shared setting and can have a sensor-specific override. For the active pair, the vertical pattern loss uses both antenna elevations. The Calculator shows manual Other loss separately from map-derived losses and uses both in the link budget. Placement terrain fields use reciprocal paths computed from the receiver side, an approximation. Frequency isolation uses rectangular in-band overlap plus ACR or mask rejection outside overlap; it does not model transmitter spectral leakage. XPD is a fixed input (15 dB by default), not a prediction of polarization isolation along a real path.
+The Calculator evaluates one Tx-to-Rx link. In linked mode its frequency comes from the active transmitter, and it shows manual Other loss separately from map-derived losses. The vertical pattern loss uses both antenna elevations. A standalone snapshot folds those derived losses into Other loss and records the source pair and pull time. Placement terrain fields use reciprocal paths computed from the receiver side, an approximation. Frequency isolation uses rectangular in-band overlap plus ACR or mask rejection outside overlap; it does not model transmitter spectral leakage. XPD is a fixed input (15 dB by default), not a prediction of polarization isolation along a real path.
 
 ## Run locally
 

@@ -166,7 +166,7 @@ export interface CalculatorChannelSettings {
   xpdDb: number;
 }
 
-export interface CalculatorSettings {
+export interface CalculatorModelSettings {
   channel?: CalculatorChannelSettings;
   protectionMarginDb: number;
   bandwidthMhz: number;
@@ -175,8 +175,18 @@ export interface CalculatorSettings {
   eirpLimitDbm: number;
 }
 
+export interface StandaloneCalculator extends CalculatorModelSettings {
+  inputs: LinkInputs;
+  objective: LinkObjective;
+  source?: { pairName: string; pulledAt: string; derivedLossDb: number };
+}
+
+export interface CalculatorSettings extends CalculatorModelSettings {
+  standalone?: StandaloneCalculator;
+}
+
 export interface AppState {
-  schemaVersion: 10;
+  schemaVersion: 11;
   calculator?: CalculatorSettings;
   linkObjective: LinkObjective;
   inputs: LinkInputs;

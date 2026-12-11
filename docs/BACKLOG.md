@@ -129,10 +129,10 @@ Five simulated users (co-site planner, campus point-to-point engineer, event rad
   - The last edit may be lost when the page closes quickly.
 - **Done in 1.17.0 (cosmetic):** latitude and longitude show six decimals.
 
-## 13. Calculator: standalone or linked to the workspace — planned for web 1.18.0
+## 13. Calculator: standalone or linked to the workspace — built for web 1.18.0
 
 - **Request (user, 2 Dec 2026):** the Calculator should not sync to the Link workspace automatically. Today it always shows, and edits, the workspace's active pair whenever the map has a transmitter and a receiver, which the default scenario does. The user wants it usable either as an extension tab of the workspace or as a standalone calculator, with buttons that pull settings from, or push them to, the workspace.
-- **Current behaviour (code):**
+- **Previous behaviour (through web 1.17.1):**
   - `activeLinkDetails` (`src/lib/activeLink.ts`) uses the active map pair whenever one exists.
   - Linked inputs are read-only or write through to the sensors (`applyInputEdit`).
   - Since 1.16.0 the objective toggle also writes to the receiver.

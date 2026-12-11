@@ -61,6 +61,7 @@ try {
   await page.waitForFunction(() => /off/.test(document.querySelector('.link-budget-drawer')?.innerText ?? ''));
   const drawerPower = (await received()).trim();
   await page.getByRole('button', { name: 'Calculator', exact: true }).click();
+  await page.getByRole('button', { name: 'Linked to workspace', exact: true }).click();
   const hero = (await page.locator('.result-hero .power-value').innerText()).replace(/\s*dBm\s*/, '').trim();
   assert.equal(hero, drawerPower.replace(/\s*dBm\s*/, '').trim(), 'free-space drawer power equals Calculator power');
   assert.deepEqual(errors, [], 'no browser errors');

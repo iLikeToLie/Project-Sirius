@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import { freshDefaultState } from '../data/defaults';
+import { activeLinkDetails, linkedObjective, manualLinkDetails } from './activeLink';
+import { bearingDeg, newSectorModel, OMNI_MODEL_ID } from './antenna';
+import { applyPushChanges, buildPushChanges, editStandaloneInput, pullSnapshot, standaloneCalculator, updateStandalone } from './calculatorWorkspace';
+import { calculateLink } from './rf';
+import { evaluatePairs, separationM } from './sensors';
+import { validateImport } from './state';
+
+const flat = () => 0;
+const pulledAt = '2026-12-11T12:00:00.000Z';
+
+describe('standalone Calculator', () => {
+  it('migrates schema 10 inputs, objective and manual settings without changing the linked pair', () => {
+    const state = freshDefaultState();
+    const { standalone: _standalone, ...calculator } = state.calculator!;
+    const raw = { ...state, schemaVersion: 10, linkObjective: 'avoidance', calculator: {
+      ...calculator, noiseFigureDb: 9, channel: { ...calculator.channel!, enabled: true, rxCentreMhz: 2440 },
+    }, inputs: { ...state.inputs, frequencyGhz: 2.4, otherLossDb: 7 } };
+    const migrated = validateImport(raw)!;
+    const manual = standaloneCalculator(migrated);
+
+    expect(migrated.schemaVersion).toBe(11);
+    expect(manual.inputs).toEqual(raw.inputs);
+    expect(manual.inputs).not.toBe(migrated.inputs);
+    expect(manual.objective).toBe('avoidance');
+    expect(manual.channel).toEqual(raw.calculator.channel);
+    expect(manual.channel).not.toBe(migrated.calculator!.channel);
+    expect(manual.noiseFigureDb).toBe(9);
+    expect(activeLinkDetails(migrated, flat)).toEqual(activeLinkDetails(raw, flat));
+    expect(validateImport(JSON.parse(JSON.stringify(migrated)))).toEqual(migrated);
+  });
+
+  it('copies the resolved pair, folding every derived loss once and freezing its provenance', () => {
+    const state = freshDefaultState();
+    const [tx, rx] = state.map.sensors;
+    const sector = newSectorModel([], 'Sector');
+    state.map.antennaModels = [sector];
+    tx.antenna.modelId = sector.id;
+    tx.antenna.azimuthDeg = bearingDeg(rx, tx);
+    tx.frequencyGhz = 2.4;
+    rx.frequencyGhz = 2.5;
+    rx.polarization = 'H';
+    rx.noiseFigureDb = 9;
+    rx.bandwidthMhz = 12;
+    rx.protectionMarginDb = 4;
+    rx.objective = 'avoidance';
+    state.map.selectedId = rx.id;
+    state.calculator!.standalone!.channel!.enabled = true;
+    const groundAt = ({ lon }: { lon: number }) => Math.abs(lon - (tx.lon + rx.lon) / 2) < 0.0005 ? 40 : 0;
+    const link = activeLinkDetails(state, groundAt);
+    const path = evaluatePairs(state.map, state.inputs, groundAt)[0];
+    const objective = linkedObjective(state.map, rx, path);
+    const next = pullSnapshot(state, link, objective, pulledAt);
+    const snapshot = standaloneCalculator(next);
+
+    for (const loss of [link.pattern.totalDb, link.propagationLossDb, link.rejectionDb, link.polarizationDb]) {
+      expect(loss).toBeGreaterThan(0);
+    }
+    expect(snapshot.inputs).toEqual({
+      ...state.inputs, txId: tx.name, rxId: rx.name, transmitPowerDbm: tx.powerDbm,
+      txGainDbi: sector.gainDbi, rxGainDbi: rx.gainDbi, txLossDb: tx.cableLossDb, rxLossDb: rx.cableLossDb,
+      frequencyGhz: 2.4, distanceM: separationM(tx, rx, groundAt, true), sensitivityDbm: rx.sensitivityDbm,
+      interferenceThresholdDbm: rx.interferenceThresholdDbm, fadeMarginTargetDb: rx.fadeMarginTargetDb,
+      otherLossDb: expect.closeTo(state.inputs.otherLossDb + link.pattern.totalDb + link.propagationLossDb + link.rejectionDb + link.polarizationDb),
+    });
+    expect(snapshot).toMatchObject({
+      objective: 'avoidance', noiseFigureDb: 9, bandwidthMhz: 12, protectionMarginDb: 4, channel: { enabled: false },
+      source: { pairName: `${tx.name} → ${rx.name}`, pulledAt, derivedLossDb: link.derivedOtherLossDb },
+    });
+    expect(calculateLink(manualLinkDetails(snapshot.inputs, snapshot.channel).inputs)).toEqual(calculateLink(link.inputs));
+    expect(validateImport(JSON.parse(JSON.stringify(next)))).toEqual(next);
+    expect(next.map).toBe(state.map);
+    tx.powerDbm += 10;
+    expect(snapshot.inputs.transmitPowerDbm).toBe(tx.powerDbm - 10);
+  });
+
+  it('keeps standalone edits out of the shared inputs and workspace sensors', () => {
+    const state = freshDefaultState();
+    const updated = updateStandalone(editStandaloneInput(state, 'frequencyGhz', 2.4), settings => ({
+      ...settings, objective: 'avoidance', noiseFigureDb: 9, channel: { ...settings.channel!, enabled: true },
+    }));
+    expect(standaloneCalculator(updated)).toMatchObject({
+      inputs: { frequencyGhz: 2.4 }, objective: 'avoidance', noiseFigureDb: 9, channel: { enabled: true },
+    });
+    expect(updated.inputs).toBe(state.inputs);
+    expect(updated.map).toBe(state.map);
+    expect(updated.linkObjective).toBe('desired');
+    expect(updated.calculator?.channel).toEqual(state.calculator?.channel);
+    expect(activeLinkDetails(updated, flat)).toEqual(activeLinkDetails(state, flat));
+  });
+});
+
+describe('push to workspace', () => {
+  const setup = () => {
+    const defaults = freshDefaultState();
+    defaults.map.useTerrainElevation = false;
+    return updateStandalone(defaults, settings => ({
+      ...settings,
+      source: { pairName: 'Example link', pulledAt, derivedLossDb: 96 },
+      inputs: { ...settings.inputs, transmitPowerDbm: 19, txGainDbi: 8, rxGainDbi: 6, txLossDb: 2, rxLossDb: 3,
+        sensitivityDbm: -95, interferenceThresholdDbm: -80, fadeMarginTargetDb: 4, frequencyGhz: 5.8,
+        distanceM: 750, otherLossDb: 100, polarizationLossDb: 17, obstructionLossDb: 29 },
+    }));
+  };
+
+  it('lists only changed sensor fields and writes both frequency overrides without modifying shared inputs', () => {
+    const state = setup();
+    const pair = activeLinkDetails(state, flat).pair!;
+    const plan = buildPushChanges(state, pair, false, flat);
+    expect(plan.error).toBeUndefined();
+    expect(plan.notes).toEqual([]);
+    expect(plan.changes.map(({ label, before, after }) => [label, before, after])).toEqual([
+      ['Tx power', 30, 19], ['Tx gain', 12, 8], ['Tx cable loss', 1.5, 2], ['Tx frequency override', 'Shared (5.8 GHz)', 5.8],
+      ['Rx gain', 15, 6], ['Rx cable loss', 1, 3], ['Rx frequency override', 'Shared (5.8 GHz)', 5.8],
+      ['Rx sensitivity', -85, -95], ['Rx interference threshold', -65, -80], ['Rx fade margin target', 15, 4],
+    ]);
+    const next = applyPushChanges(state, plan);
+    expect(next.inputs).toBe(state.inputs);
+    expect(next.calculator).toBe(state.calculator);
+    expect(next.map.sensors[0]).toEqual({ ...pair.tx, powerDbm: 19, gainDbi: 8, cableLossDb: 2, frequencyGhz: 5.8 });
+    expect(next.map.sensors[1]).toEqual({ ...pair.rx, gainDbi: 6, cableLossDb: 3, frequencyGhz: 5.8,
+      sensitivityDbm: -95, interferenceThresholdDbm: -80, fadeMarginTargetDb: 4 });
+    expect(buildPushChanges(next, activeLinkDetails(next, flat).pair!, false, flat).changes).toEqual([]);
+  });
+
+  it('skips directional gains and moves only Rx along the existing bearing when requested', () => {
+    const state = setup();
+    const model = newSectorModel([], 'Directional');
+    state.map.antennaModels = [model];
+    state.map.sensors[0].antenna.modelId = model.id;
+    const pair = activeLinkDetails(state, flat).pair!;
+    const plan = buildPushChanges(state, pair, true, flat);
+    expect(plan.notes).toEqual(['Tx gain is set by Directional and will be skipped.']);
+    expect(plan.changes.map(change => change.label)).not.toContain('Tx gain');
+    expect(plan.tx).toMatchObject({ gainDbi: pair.tx.gainDbi, powerDbm: 19, lat: pair.tx.lat, lon: pair.tx.lon });
+    expect(plan.rx.gainDbi).toBe(6);
+    expect(plan.changes.at(-1)).toMatchObject({ label: '3D separation (move Rx)', after: 750 });
+    expect(separationM(plan.tx, plan.rx, flat, false)).toBeCloseTo(750, 5);
+    expect(bearingDeg(plan.tx, plan.rx)).toBeCloseTo(bearingDeg(pair.tx, pair.rx), 3);
+  });
+
+  it('sets gain on a sensor using a library omni without changing the shared model', () => {
+    const state = setup();
+    const model = { ...newSectorModel([], 'Imported omni'), kind: 'omni' as const };
+    state.map.antennaModels = [model];
+    for (const sensor of state.map.sensors) sensor.antenna.modelId = model.id;
+    const pair = activeLinkDetails(state, flat).pair!;
+    const plan = buildPushChanges(state, pair, false, flat);
+    expect(plan.changes).toContainEqual({ label: 'Tx gain', before: model.gainDbi, after: 8, unit: 'dBi' });
+    expect(plan.changes).toContainEqual({ label: 'Tx antenna', before: model.name, after: 'Built-in Omni', unit: '' });
+    const updated = applyPushChanges(state, plan);
+    expect(updated.map.antennaModels).toBe(state.map.antennaModels);
+    expect(updated.map.sensors.map(sensor => sensor.antenna.modelId)).toEqual([OMNI_MODEL_ID, OMNI_MODEL_ID]);
+    expect(activeLinkDetails(updated, flat).inputs).toMatchObject({ txGainDbi: 8, rxGainDbi: 6 });
+  });
+
+  it('keeps the whole push unapplied when the selected separation cannot be reached', () => {
+    const state = editStandaloneInput(setup(), 'distanceM', 10);
+    state.map.sensors[0].aglM = 100;
+    const pair = activeLinkDetails(state, flat).pair!;
+    const plan = buildPushChanges(state, pair, true, flat);
+    expect(plan.error).toContain('at least');
+    expect(applyPushChanges(state, plan)).toBe(state);
+  });
+});

@@ -95,6 +95,7 @@ await page.screenshot({ path: `${OUT}/m3-six.png` });
 // Calculator shows the active pair
 await page.locator('.sensor-row', { hasText: 'Building B RX-02' }).click();
 await page.getByRole('button', { name: 'Calculator' }).click();
+await page.getByRole('button', { name: 'Linked to workspace', exact: true }).click();
 log('calculator Tx/Rx ids:', await page.getByLabel('Tx location / identifier').inputValue(), '→', await page.getByLabel('Rx location / identifier').inputValue());
 
 log('console errors:', errors.length ? errors.join('\n') : 'none');

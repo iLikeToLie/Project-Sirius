@@ -1,6 +1,6 @@
 # Handoff — Friis RF calculator / Link workspace
 
-Last updated 10 December 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
+Last updated 11 December 2026. Everything needed to continue this work on another machine is in this repo, except the items under "Not in git".
 
 ## Where things stand
 
@@ -8,8 +8,17 @@ Last updated 10 December 2026. Everything needed to continue this work on anothe
 |---|---|
 | Repository | `github.com/iLikeToLie/Project-Sirius` (renamed from `friis-rf-calculator`; GitHub forwards the old repo URL). |
 | Live site | **https://iliketolie.github.io/Project-Sirius/**. Web **1.9.0** went live on 3 November (PR #9), with fixes in PRs #10–#11 (recorded as 1.9.1). Web **1.10.0** (building heights, PR #12) and UI fixes (PR #13) are merged to `main` and live (Pages run #23 succeeded on 9 November). Web **1.11.0** (polish) is merged to `main` via PR #14 and live. Web **1.12.0** (directional antennas, PR #15 and #17) and **1.13.0** (antenna templates and performance, PR #18) are merged to `main` and live (Pages run for PR #18 succeeded on 23 November). Web **1.14.0** (single-link Calculator, PR #19) is merged and live (30 November). Web **1.15.0** (Calculator redesign, PR #20) is merged and live (checked 2 December). Web **1.15.1** (UAT bug fixes) was pushed directly to `main` (`ae7eefe`) and is live. Web **1.16.0** and **1.17.0** (PR #21, `8ef6cb5`) are merged and live. Web **1.17.1** (PR #22, merge `81b0646`) is merged and live: the Pages run succeeded on 10 December and the live bundle reports 1.17.1. |
-| Branch to work from | **`main`** (web 1.17.1). `claude/epic-franklin-vhndjg` was merged in PR #22 and fast-forwarded to `main` (`81b0646`). Next planned release: web 1.18.0 (backlog item 13). |
+| Branch to work from | **`main`** (web 1.17.1). `claude/epic-franklin-vhndjg` was merged in PR #22 and fast-forwarded to `main` (`81b0646`). Web 1.18.0 (backlog item 13) is implemented in the working tree on `claude/epic-franklin-vhndjg`. |
 | Tests | 631 unit tests across 44 files on `main` (1.17.1, `npx vitest run`, 10 December; the 614 recorded for 1.17.0 on 2 December was wrong). Earlier: 475 unit tests across 38 files (`corepack pnpm exec vitest run --dir src`, 23 November; `pnpm` is not on PATH on this machine, use `corepack pnpm`). Browser scripts twelve-sensors, drive-map, directional-antennas, link-budget-drawer, channel-rejection, noise-floor and polarization pass; measurements in `docs/diagnostics/perf-2026-11-23.md`. |
+
+### Web 1.18.0 (11 December 2026)
+
+- Backlog item 13 is built. Calculator mode is remembered per device and defaults to Standalone. Calculator, sweeps and placements use the standalone inputs or live workspace pair according to that mode.
+- Schema 11 seeds standalone settings from older scenario files while retaining their linked values. Standalone has its own EIRP limit. Linked mode uses the workspace limit.
+- Pull captures a named, timestamped snapshot of the active pair once path data is available. It preserves boresight gains, includes attenuation once in editable Other loss, and switches off manual channel derivation in the snapshot. It copies receiver noise settings and protection margin.
+- Push previews the active pair's sensor changes. It writes frequency overrides to both sensors and skips directional gain. If a library omni owns a changed gain, the preview includes switching that sensor to the built-in Omni so the library model keeps its gain. The optional separation edit holds Tx fixed and moves Rx along its bearing.
+- 638 unit tests in 45 files and the production build pass. Browser checks were skipped in the sandbox. `scripts/e2e/drive-map.mjs` and `scripts/e2e/link-budget-drawer.mjs` now select Linked to workspace explicitly.
+- This workspace had no access to the Claude artifact database for checking pending steering or updating the release metadata.
 
 ### Recent work (10 December 2026)
 
@@ -168,7 +177,7 @@ PR #19 review fixes make linked separation recalculate the full budget along the
 - `src/lib/antenna.ts`: antenna models and per-sensor pointing: the 3GPP TR 36.814 pattern (`patternLossDb`, `pairPatternLoss`), `resolveAntenna` and `effectiveGainDbi` (the only readers of antennas), aim tracking, and model validation.
 - `src/components/AntennasTab.tsx` and `AntennaPolar.tsx`: the Antennas tab (model library, model editor, sensor pointing table) and its polar plot.
 - `src/lib/activeLink.ts`: the active pair the Calculator, sweeps and drawer show, with the optional `LinkPin`.
-- `src/lib/state.ts`: load, validation and migration (schema 2 → 8). New fields default when absent; saved key in `localStorage` is unchanged.
+- `src/lib/state.ts`: load, validation and migration through schema 11. New fields default when absent; saved key in `localStorage` is unchanged.
 - `src/lib/signalColour.ts`: gradient colours and ranges.
 - `src/components/map/MapWorkspace.tsx`: workspace state (prefs, full screen, drawer size, coverage style, basemap) and wiring.
 - `src/components/map/SensorMap.tsx`: MapLibre map, zones, rings, link lines, distance labels, basemap visibility, `PAD` pan margin.

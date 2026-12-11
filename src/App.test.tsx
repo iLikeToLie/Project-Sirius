@@ -1057,7 +1057,10 @@ describe('workspace link budget', () => {
     return { html, selector: selector!, onPin };
   };
 
-  const calculatorApp = (state: AppState, pin?: LinkPin) => {
+  const calculatorApp = (state: AppState, pin?: LinkPin, mode?: 'linked') => {
+    vi.stubGlobal('window', { localStorage: { getItem: (key: string) =>
+      key === 'friis-rf:pref:calculator-mode' && mode ? JSON.stringify(mode) : null,
+    } });
     vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'friis-rf-planner-v3-state' ? JSON.stringify(state) : null });
     let tree: ReactNode;
     function Probe() { tree = App(); return null; }
@@ -1099,7 +1102,7 @@ describe('workspace link budget', () => {
     rx.objective = 'desired';
     rx.desiredTxIds = [near.id];
     const pin: LinkPin = { rxId: rx.id, txId: far.id, scope: 'pair' };
-    const app = calculatorApp(state, pin);
+    const app = calculatorApp(state, pin, 'linked');
     const html = app.html();
     const badge = '<span class="status status-possible-interference">Possible interference</span>';
     const drawer = renderDrawer(state, flat, pin).html;
@@ -1139,7 +1142,7 @@ describe('workspace link budget', () => {
     Object.assign(rx, { objective: 'desired', desiredTxIds: [far.id], sensitivityDbm: -85, fadeMarginTargetDb: 15, requiredCiDb: 10 });
     far.powerDbm += 35;
     near.powerDbm += 40;
-    const html = calculatorApp(state).html();
+    const html = calculatorApp(state, undefined, 'linked').html();
     const summary = 'Receives −70.02 dBm; needs −70.00 dBm (sensitivity −85.00 + 15.00 dB fade target). Short by 0.02 dB.';
     const badge = '<span class="status status-interfered-link">Interfered link</span>';
     expect(renderDrawer(state, flat, null).html).toContain(badge);
@@ -1161,7 +1164,7 @@ describe('workspace link budget', () => {
     rx.desiredTxIds = mode === 'auto' ? 'auto' : [mode === 'intended' ? far.id : near.id];
     const pin: LinkPin = { rxId: rx.id, txId: far.id, scope: 'pair' };
     if (mode === 'intended') near.powerDbm += 40;
-    const app = calculatorApp(state, mode === 'intended' ? undefined : pin);
+    const app = calculatorApp(state, mode === 'intended' ? undefined : pin, 'linked');
     app.choose(mode === 'intended' ? 'Interference avoidance' : 'Desired communication');
     expect(app.calculator().props.link.pair?.tx.id).toBe(far.id);
     const workspace = app.workspace();
@@ -1172,19 +1175,26 @@ describe('workspace link budget', () => {
     expect(workspace.pin).toEqual(pin);
   });
 
-  it('keeps the unlinked toggle manual when the scenario has no receiver', () => {
-    const { state, near } = setup();
-    state.map.sensors = [near];
+  it('defaults to Standalone and keeps Calculator edits away from a populated workspace', () => {
+    const { state } = setup();
     const app = calculatorApp(state);
+    const initial = app.calculator().props;
+    expect(initial.link.pair).toBeNull();
+    initial.setInput('transmitPowerDbm', 12);
+    initial.setInput('frequencyGhz', 2.4);
     app.choose('Interference avoidance');
-    expect(app.calculator().props.state.linkObjective).toBe('avoidance');
-    expect(app.calculator().props.state.map.sensors).toHaveLength(1);
+    const updated = app.calculator().props;
+    expect(updated.link.inputs).toMatchObject({ transmitPowerDbm: 12, frequencyGhz: 2.4 });
+    expect(updated.objective).toBe('avoidance');
+    expect(updated.state.inputs).toBe(initial.state.inputs);
+    expect(updated.state.map).toBe(initial.state.map);
+    expect(updated.state.linkObjective).toBe('desired');
     expect(app.html()).not.toContain('From the Link workspace');
   });
 
   it('describes received power as provisional while the active path loads', () => {
     const { state } = setup();
-    expect(calculatorApp(state).html()).toContain('Received power is provisional: path data is loading.');
+    expect(calculatorApp(state, undefined, 'linked').html()).toContain('Received power is provisional: path data is loading.');
   });
 
   it('shows RX-B’s strongest path in the Calculator and drawer, orders unknowns last, and pins an interferer', () => {
@@ -1433,14 +1443,14 @@ describe('Guide and mobile navigation', () => {
 it.each(['distance', 'gain'])('keeps manual channel rejection and XPD in the %s sweep', view => {
   const state = freshDefaultState();
   state.map.sensors = [];
-  Object.assign(state.calculator!.channel!, {
+  Object.assign(state.calculator!.standalone!.channel!, {
     enabled: true, txCentreMhz: 5800, rxCentreMhz: 5900, acrDb: 30, rxPolarization: 'H',
   });
   state.distanceSweep.minDistanceM = state.inputs.distanceM;
   state.gainSweep.minGainDbi = state.inputs.txGainDbi;
   state.gainSweep.distancesM[0] = state.inputs.distanceM;
   state.gainSweep.gainToSweep = 'tx';
-  const expected = calculateLink(activeLinkDetails(state, flat).inputs).receivedPowerDbm;
+  const expected = calculateLink(activeLinkDetails({ ...state, calculator: state.calculator!.standalone }, flat).inputs).receivedPowerDbm;
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(state) });
   sweepView.current = view;
   try {
@@ -1640,9 +1650,10 @@ describe('Placements and sweep views', () => {
   it.each(['distance', 'gain'] as const)('shows styled reference levels and matching preview headers on the %s sweep', view => {
     const state = freshDefaultState();
     state.map.sensors = [];
-    state.linkObjective = 'avoidance';
-    Object.assign(state.inputs, { sensitivityDbm: -85, fadeMarginTargetDb: 15, interferenceThresholdDbm: -90 });
-    state.calculator!.protectionMarginDb = 6;
+    const manual = state.calculator!.standalone!;
+    manual.objective = 'avoidance';
+    Object.assign(manual.inputs, { sensitivityDbm: -85, fadeMarginTargetDb: 15, interferenceThresholdDbm: -90 });
+    manual.protectionMarginDb = 6;
     const { render } = setup(view, state);
     const layout = findElement<{ chart: ReactElement<ComponentProps<typeof SweepChart>>; table: ReactElement<{ headers: string[]; rows: string[][] }> }>(render(), element => 'chart' in element.props)!;
     const { chart, table } = layout.props;
