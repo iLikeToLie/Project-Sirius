@@ -104,23 +104,34 @@ describe('push to workspace', () => {
     }));
   };
 
-  it('lists only changed sensor fields and writes both frequency overrides without modifying shared inputs', () => {
+  it('lists only changed sensor fields and leaves sensors on a matching shared frequency without modifying shared inputs', () => {
     const state = setup();
     const pair = activeLinkDetails(state, flat).pair!;
     const plan = buildPushChanges(state, pair, false, flat);
     expect(plan.error).toBeUndefined();
     expect(plan.notes).toEqual([]);
     expect(plan.changes.map(({ label, before, after }) => [label, before, after])).toEqual([
-      ['Tx power', 30, 19], ['Tx gain', 12, 8], ['Tx cable loss', 1.5, 2], ['Tx frequency override', 'Shared (5.8 GHz)', 5.8],
-      ['Rx gain', 15, 6], ['Rx cable loss', 1, 3], ['Rx frequency override', 'Shared (5.8 GHz)', 5.8],
+      ['Tx power', 30, 19], ['Tx gain', 12, 8], ['Tx cable loss', 1.5, 2],
+      ['Rx gain', 15, 6], ['Rx cable loss', 1, 3],
       ['Rx sensitivity', -85, -95], ['Rx interference threshold', -65, -80], ['Rx fade margin target', 15, 4],
     ]);
     const next = applyPushChanges(state, plan);
     expect(next.inputs).toBe(state.inputs);
     expect(next.calculator).toBe(state.calculator);
-    expect(next.map.sensors[0]).toEqual({ ...pair.tx, powerDbm: 19, gainDbi: 8, cableLossDb: 2, frequencyGhz: 5.8 });
-    expect(next.map.sensors[1]).toEqual({ ...pair.rx, gainDbi: 6, cableLossDb: 3, frequencyGhz: 5.8,
+    expect(next.map.sensors[0]).toEqual({ ...pair.tx, powerDbm: 19, gainDbi: 8, cableLossDb: 2, frequencyGhz: 'default' });
+    expect(next.map.sensors[1]).toEqual({ ...pair.rx, gainDbi: 6, cableLossDb: 3, frequencyGhz: 'default',
       sensitivityDbm: -95, interferenceThresholdDbm: -80, fadeMarginTargetDb: 4 });
+    expect(buildPushChanges(next, activeLinkDetails(next, flat).pair!, false, flat).changes).toEqual([]);
+  });
+
+  it('writes frequency overrides to both sensors when the standalone frequency differs from shared', () => {
+    const state = editStandaloneInput(setup(), 'frequencyGhz', 6);
+    const plan = buildPushChanges(state, activeLinkDetails(state, flat).pair!, false, flat);
+    expect(plan.changes.filter(change => change.label.endsWith('frequency override')).map(({ label, before, after }) => [label, before, after])).toEqual([
+      ['Tx frequency override', 'Shared (5.8 GHz)', 6], ['Rx frequency override', 'Shared (5.8 GHz)', 6],
+    ]);
+    const next = applyPushChanges(state, plan);
+    expect(next.map.sensors.slice(0, 2).map(sensor => sensor.frequencyGhz)).toEqual([6, 6]);
     expect(buildPushChanges(next, activeLinkDetails(next, flat).pair!, false, flat).changes).toEqual([]);
   });
 

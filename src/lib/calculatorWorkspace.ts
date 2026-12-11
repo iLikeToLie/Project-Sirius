@@ -82,9 +82,12 @@ export function buildPushChanges(state: AppState, pair: Pair, moveRx: boolean, g
       sensor.gainDbi = gain;
     }
     set(sensor, 'cableLossDb', loss, `${role} cable loss`, 'dB');
-    const before = sensor.frequencyGhz === 'default' ? `Shared (${state.inputs.frequencyGhz} GHz)` : sensor.frequencyGhz;
-    record(`${role} frequency override`, before, inputs.frequencyGhz, 'GHz');
-    sensor.frequencyGhz = inputs.frequencyGhz;
+    // A sensor on the shared frequency already uses this value, so leave it shared.
+    if (sensor.frequencyGhz !== 'default' || state.inputs.frequencyGhz !== inputs.frequencyGhz) {
+      const before = sensor.frequencyGhz === 'default' ? `Shared (${state.inputs.frequencyGhz} GHz)` : sensor.frequencyGhz;
+      record(`${role} frequency override`, before, inputs.frequencyGhz, 'GHz');
+      sensor.frequencyGhz = inputs.frequencyGhz;
+    }
   }
   set(rx, 'sensitivityDbm', inputs.sensitivityDbm, 'Rx sensitivity', 'dBm');
   set(rx, 'interferenceThresholdDbm', inputs.interferenceThresholdDbm, 'Rx interference threshold', 'dBm');

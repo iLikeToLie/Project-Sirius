@@ -326,7 +326,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   };
   return (<>
     <div className="calculator-layout">
-      <LinkSchematic inputs={link.inputs} objective={objective} result={result} protectedLimitDbm={details.protectedLimitDbm} pending={waiting} />
+      <LinkSchematic inputs={link.inputs} objective={objective} result={result} protectedLimitDbm={details.protectedLimitDbm} pending={waiting} standalone={Boolean(standalone)} />
       <div className="panel compact-objective-result"><p className="objective-summary">{summary}</p><StatusBadge status={result.status} pending={waiting} /></div>
       <section className="panel inputs-panel">
         <div className="panel-heading"><div><p className="eyebrow">MODEL INPUTS</p><h2>{link.inputs.scenarioName || 'Untitled scenario'}</h2></div><StatusBadge status={result.status} pending={waiting} /></div>
@@ -375,7 +375,7 @@ export function CalculatorView({ state, setState, setInput, editInput, result, l
   </>);
 }
 
-function LinkSchematic({ inputs, objective, result, protectedLimitDbm, pending = false }: { inputs: LinkInputs; objective: LinkObjective; result: ReturnType<typeof calculateLink>; protectedLimitDbm: number; pending?: boolean }) {
+function LinkSchematic({ inputs, objective, result, protectedLimitDbm, pending = false, standalone = false }: { inputs: LinkInputs; objective: LinkObjective; result: ReturnType<typeof calculateLink>; protectedLimitDbm: number; pending?: boolean; standalone?: boolean }) {
   const tone = statusTone(result.status);
   const received = result.receivedPowerDbm;
   const requiredReceiveLevelDbm = inputs.sensitivityDbm + inputs.fadeMarginTargetDb;
@@ -397,7 +397,7 @@ function LinkSchematic({ inputs, objective, result, protectedLimitDbm, pending =
   return (
     <section className={`panel link-schematic link-tone-${tone}`} aria-label="Dynamic transmitter to receiver link graphic">
       <div className="panel-heading schematic-heading">
-        <div><p className="eyebrow">LIVE LINK VIEW</p><h2>{inputs.scenarioName || 'Untitled scenario'}</h2></div>
+        <div><p className="eyebrow">{standalone ? 'STANDALONE LINK VIEW' : 'LIVE LINK VIEW'}</p><h2>{inputs.scenarioName || 'Untitled scenario'}</h2></div>
         <div className="schematic-status"><span>{objective === 'desired' ? 'Desired communication' : 'Interference avoidance'}</span><StatusBadge status={result.status} pending={pending} /></div>
       </div>
 

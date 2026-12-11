@@ -929,11 +929,14 @@ Key changes:
   Other loss includes the pair's diffraction, rejection, polarization and
   pattern attenuation.
 - Push to workspace previews each sensor change before applying it. Frequency
-  becomes an override on each endpoint. Directional gains are skipped. Only
+  becomes an override on each endpoint unless that endpoint already uses the
+  same shared frequency. Directional gains are skipped. Only
   the distance checkbox moves Rx along its current bearing from Tx.
 - Schema 11 keeps standalone inputs and manual settings separate. Older
   scenarios seed them from their saved settings and retain their linked data.
-- 638 unit tests pass across 45 files, and the production build passes.
+- In Standalone, the link graphic is headed Standalone link view instead of
+  Live link view.
+- 639 unit tests pass across 45 files, and the production build passes.
   Five browser scripts pass against the local preview.
 
 Calculation scope and limitations:
