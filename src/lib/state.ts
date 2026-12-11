@@ -1,5 +1,5 @@
 import { DEFAULT_CALCULATOR, DEFAULT_TERRAIN, freshDefaultState, mapForPlacements, workspaceForDistance } from '../data/defaults';
-import type { AntennaModel, AntennaPlacement, AppState, CalculatorChannelSettings, LinkInputs, LinkWorkspace, MapScenario, Sensor, TerrainSettings } from '../types';
+import type { AntennaModel, AntennaPlacement, AppState, CalculatorChannelSettings, CalculatorModelSettings, StandaloneCalculator, LinkInputs, LinkWorkspace, MapScenario, Sensor, TerrainSettings } from '../types';
 import { antennaElevationM, isValidPlacement } from './linkGeometry';
 import { defaultSensorAntenna, isAntennaModel, isSensorAntenna, MAX_ANTENNA_MODELS, newSectorModel, normAzimuth, OMNI_MODEL_ID } from './antenna';
 import { MAX_SENSORS } from './sensors';
@@ -208,6 +208,40 @@ function readCalculatorChannel(value: unknown): CalculatorChannelSettings {
   };
 }
 
+function readCalculatorSettings(c: Record<string, unknown>): CalculatorModelSettings {
+  return {
+    channel: readCalculatorChannel(c.channel),
+    protectionMarginDb: isFiniteNumber(c.protectionMarginDb) && c.protectionMarginDb >= 0 ? c.protectionMarginDb : DEFAULT_CALCULATOR.protectionMarginDb,
+    bandwidthMhz: isFiniteNumber(c.bandwidthMhz) && c.bandwidthMhz > 0 ? c.bandwidthMhz : DEFAULT_CALCULATOR.bandwidthMhz,
+    noiseFigureDb: isFiniteNumber(c.noiseFigureDb) && c.noiseFigureDb >= 0 ? c.noiseFigureDb : DEFAULT_CALCULATOR.noiseFigureDb,
+    eirpLimitEnabled: typeof c.eirpLimitEnabled === 'boolean' ? c.eirpLimitEnabled : DEFAULT_CALCULATOR.eirpLimitEnabled,
+    eirpLimitDbm: isFiniteNumber(c.eirpLimitDbm) ? c.eirpLimitDbm : DEFAULT_CALCULATOR.eirpLimitDbm,
+  };
+}
+
+function readSnapshotSource(value: unknown): StandaloneCalculator['source'] {
+  if (!isRecord(value) || typeof value.pairName !== 'string' || typeof value.pulledAt !== 'string'
+    || !Number.isFinite(Date.parse(value.pulledAt)) || !isFiniteNumber(value.derivedLossDb)) return undefined;
+  return {
+    pairName: value.pairName, pulledAt: value.pulledAt, derivedLossDb: value.derivedLossDb,
+    ...(typeof value.txId === 'string' && typeof value.rxId === 'string' && isFiniteNumber(value.frequencyGhz)
+      ? { txId: value.txId, rxId: value.rxId, frequencyGhz: value.frequencyGhz } : {}),
+  };
+}
+
+function readStandaloneInputs(value: unknown, fallback: LinkInputs): LinkInputs {
+  const inputs = { ...fallback };
+  if (isRecord(value)) {
+    for (const [key, defaultValue] of Object.entries(fallback)) {
+      const saved = value[key];
+      if (typeof defaultValue === 'string' ? typeof saved === 'string' : isFiniteNumber(saved)) {
+        Object.assign(inputs, { [key]: saved });
+      }
+    }
+  }
+  return inputs;
+}
+
 export function normalizeState(saved?: unknown): AppState {
   const defaults = freshDefaultState();
   if (!isRecord(saved)) return defaults;
@@ -215,17 +249,22 @@ export function normalizeState(saved?: unknown): AppState {
   const inputs = { ...defaults.inputs, ...s.inputs };
   const map = 'map' in s ? readMap(s.map) ?? defaults.map : migrateWorkspace(readWorkspace(s.workspace, inputs.distanceM), inputs);
   const c: Record<string, unknown> = isRecord(saved.calculator) ? saved.calculator : {};
+  const calculator = readCalculatorSettings(c);
+  const standalone = saved.schemaVersion === 11 && isRecord(c.standalone) ? c.standalone : undefined;
+  const linkObjective = s.linkObjective === 'avoidance' ? 'avoidance' : 'desired';
+  const source = readSnapshotSource(standalone?.source);
   return {
-    schemaVersion: 10,
+    schemaVersion: 11,
     calculator: {
-      channel: readCalculatorChannel(c.channel),
-      protectionMarginDb: isFiniteNumber(c.protectionMarginDb) && c.protectionMarginDb >= 0 ? c.protectionMarginDb : DEFAULT_CALCULATOR.protectionMarginDb,
-      bandwidthMhz: isFiniteNumber(c.bandwidthMhz) && c.bandwidthMhz > 0 ? c.bandwidthMhz : DEFAULT_CALCULATOR.bandwidthMhz,
-      noiseFigureDb: isFiniteNumber(c.noiseFigureDb) && c.noiseFigureDb >= 0 ? c.noiseFigureDb : DEFAULT_CALCULATOR.noiseFigureDb,
-      eirpLimitEnabled: typeof c.eirpLimitEnabled === 'boolean' ? c.eirpLimitEnabled : DEFAULT_CALCULATOR.eirpLimitEnabled,
-      eirpLimitDbm: isFiniteNumber(c.eirpLimitDbm) ? c.eirpLimitDbm : DEFAULT_CALCULATOR.eirpLimitDbm,
+      ...calculator,
+      standalone: {
+        ...(standalone ? readCalculatorSettings(standalone) : readCalculatorSettings(c)),
+        inputs: readStandaloneInputs(standalone?.inputs, inputs),
+        objective: standalone ? (standalone.objective === 'avoidance' ? 'avoidance' : 'desired') : linkObjective,
+        ...(source ? { source } : {}),
+      },
     },
-    linkObjective: s.linkObjective === 'avoidance' ? 'avoidance' : 'desired',
+    linkObjective,
     inputs,
     distanceSweep: { ...defaults.distanceSweep, ...s.distanceSweep },
     gainSweep: { ...defaults.gainSweep, ...s.gainSweep },

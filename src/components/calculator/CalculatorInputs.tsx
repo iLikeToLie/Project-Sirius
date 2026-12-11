@@ -1,12 +1,12 @@
 import type { activeLinkDetails } from '../../lib/activeLink';
 import type { calculatorDetails } from '../../lib/calculatorExtras';
 import { formatNumber } from '../../lib/rf';
-import type { CalculatorSettings, LinkInputs } from '../../types';
+import type { CalculatorModelSettings, LinkInputs } from '../../types';
 import { CommitField, NumberField, Toggle } from '../ui';
 
 type SettingsProps = {
-  settings: CalculatorSettings;
-  updateSettings: (settings: Partial<CalculatorSettings>) => void;
+  settings: CalculatorModelSettings;
+  updateSettings: (settings: Partial<CalculatorModelSettings>) => void;
 };
 
 const linkNote = 'Set in the Link workspace';

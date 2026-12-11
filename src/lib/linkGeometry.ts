@@ -54,6 +54,13 @@ function radialLimit(input: BearingInput) {
   return Math.max(0, Math.min(...limits));
 }
 
+/** The far end of the stretch radialRoots scans: along the solver's bearing, capped at the world bounds. */
+export function radialSearchEnd(input: BearingInput, distanceM: number) {
+  const { ux, uy } = bearing(input);
+  const s = Math.min(distanceM, radialLimit(input));
+  return { xM: input.rx.xM + ux * s, yM: input.rx.yM + uy * s };
+}
+
 /**
  * Every radial distance s (from Rx, along the current bearing, Tx AGL fixed) at which the 3D
  * separation equals distanceM. Flat ground is solved analytically; terrain uses a bounded scan

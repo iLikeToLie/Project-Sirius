@@ -1350,3 +1350,15 @@ button.shared-loss-chip:hover { color: var(--ink); }
 @media (max-width: 640px) {
   .sensitivity-table :is(th, td):nth-child(3) { display: none; }
 }
+
+.calculator-mode { display: inline-grid; gap: 4px; margin-top: 10px; max-width: 100%; }
+.calculator-mode .objective-toggle { grid-template-columns: auto auto; }
+.calculator-mode p, .calculator-workspace p { margin: 0; overflow-wrap: anywhere; }
+.calculator-workspace { display: grid; gap: 6px; margin-bottom: 14px; }
+.calculator-workspace-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.calculator-push-dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); color: var(--ink); overflow-wrap: anywhere; }
+.calculator-push-dialog[open] { display: grid; gap: 12px; }
+.calculator-push-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+.calculator-push-dialog h2, .calculator-push-dialog ul { margin: 0; }
+.calculator-push-dialog ul { padding-left: 22px; }
+.calculator-workspace button:disabled { opacity: .45; cursor: default; }

@@ -19,7 +19,7 @@ export function powerUnits(dbm: number) {
   return { dbm, mw, w: mw / 1000 };
 }
 
-export function calculatorDetails(state: Pick<AppState, 'calculator' | 'map'>, link: ReturnType<typeof activeLinkDetails>, result: LinkResult) {
+export function calculatorDetails(state: Pick<AppState, 'calculator' | 'map'>, link: ReturnType<typeof activeLinkDetails>, result: LinkResult, otherLossLabel = 'Other loss (manual)') {
   const settings = state.calculator ?? DEFAULT_CALCULATOR;
   const { inputs, pair, elevationKnown } = link;
   const rx = pair?.rx;
@@ -35,7 +35,7 @@ export function calculatorDetails(state: Pick<AppState, 'calculator' | 'map'>, l
     ['Rx cable and connector loss', inputs.rxLossDb],
     ['Polarization mismatch (manual)', inputs.polarizationLossDb],
     ['Obstruction / environment loss', inputs.obstructionLossDb],
-    ['Other loss (manual)', link.manualOtherLossDb],
+    [otherLossLabel, link.manualOtherLossDb],
   ];
   if (pair) losses.push(['Diffraction (propagation)', link.propagationLossDb]);
   if (pair || settings.channel?.enabled) losses.push(

@@ -4,14 +4,14 @@ import { buildingsOf } from './buildings';
 import type { GroundAt } from './elevation';
 import { toLatLon, toLocalM } from './geo';
 import { pairVerdict, rankInterferers, type ReceiverAssessment } from './interference';
-import { solveTxAlongBearing } from './linkGeometry';
+import { radialSearchEnd, solveTxAlongBearing } from './linkGeometry';
 import { applyAimTracking, findModel, OMNI_MODEL_ID, ZERO_PATTERN_LOSS } from './antenna';
 import { effectiveObjective, evaluatePairs, groundOf, pairElevationsM, pairLinkInputs, pairPropagation, receiverSummary, resolveDesiredTxs, separationM, type PairResult } from './sensors';
 
 /** The part of the app state the active link reads and writes. */
 export interface LinkState { inputs: LinkInputs; map: MapScenario }
 
-type Pair = { tx: Sensor; rx: Sensor };
+export type Pair = { tx: Sensor; rx: Sensor };
 
 export function linkedObjective(map: MapScenario, rx: Sensor, displayedPair: PairResult | undefined): LinkObjective {
   return displayedPair?.intended === false ? 'avoidance' : effectiveObjective(map, rx);
@@ -95,30 +95,33 @@ function modelGainNote(map: MapScenario, sensor: Sensor): string | undefined {
   return model ? `Set by antenna model ${model.name}. Edit the model to change its gain.` : undefined;
 }
 
+export function manualLinkDetails(shared: LinkInputs, channel?: CalculatorSettings['channel']) {
+  const manualOtherLossDb = shared.otherLossDb;
+  const sharedFrequencyGhz = shared.frequencyGhz;
+  let rejectionDb = 0;
+  let polarizationDb = 0;
+  if (channel?.enabled) {
+    const operatingMhz = shared.frequencyGhz * 1000;
+    const tx = { fMhz: channel.txCentreMhz === 'default' ? operatingMhz : channel.txCentreMhz, bwMhz: channel.txBandwidthMhz };
+    const rx = {
+      fMhz: channel.rxCentreMhz === 'default' ? operatingMhz : channel.rxCentreMhz, bwMhz: channel.rxBandwidthMhz,
+      acrDb: channel.acrDb, mask: channel.rejectionMask,
+    };
+    // Identical passbands have zero rejection, including when their edges round in floating point.
+    if (tx.fMhz !== rx.fMhz || tx.bwMhz !== rx.bwMhz) rejectionDb = frequencyRejectionDb(tx, rx, channel.rejectionModel);
+    polarizationDb = polarizationMismatchDb(channel.txPolarization, channel.rxPolarization, channel.xpdDb);
+  }
+  const derivedOtherLossDb = rejectionDb + polarizationDb;
+  const inputs = derivedOtherLossDb === 0 ? shared : { ...shared, otherLossDb: manualOtherLossDb + derivedOtherLossDb };
+  return { inputs, elevationKnown: true, sharedFrequencyGhz, manualOtherLossDb, derivedOtherLossDb, pair: null, propagationLossDb: 0, rejectionDb, polarizationDb, pattern: ZERO_PATTERN_LOSS, txGainNote: undefined, rxGainNote: undefined };
+}
+
 export function activeLinkDetails(state: LinkState & { calculator?: CalculatorSettings }, groundAt: GroundAt, pin: LinkPin | null = null) {
   const { map, inputs: shared } = state;
   const pair = activePair(map, groundAt, shared, pin);
+  if (!pair) return manualLinkDetails(shared, state.calculator?.channel);
   const manualOtherLossDb = shared.otherLossDb;
   const sharedFrequencyGhz = shared.frequencyGhz;
-  if (!pair) {
-    const channel = state.calculator?.channel;
-    let rejectionDb = 0;
-    let polarizationDb = 0;
-    if (channel?.enabled) {
-      const operatingMhz = shared.frequencyGhz * 1000;
-      const tx = { fMhz: channel.txCentreMhz === 'default' ? operatingMhz : channel.txCentreMhz, bwMhz: channel.txBandwidthMhz };
-      const rx = {
-        fMhz: channel.rxCentreMhz === 'default' ? operatingMhz : channel.rxCentreMhz, bwMhz: channel.rxBandwidthMhz,
-        acrDb: channel.acrDb, mask: channel.rejectionMask,
-      };
-      // Identical passbands have zero rejection, including when their edges round in floating point.
-      if (tx.fMhz !== rx.fMhz || tx.bwMhz !== rx.bwMhz) rejectionDb = frequencyRejectionDb(tx, rx, channel.rejectionModel);
-      polarizationDb = polarizationMismatchDb(channel.txPolarization, channel.rxPolarization, channel.xpdDb);
-    }
-    const derivedOtherLossDb = rejectionDb + polarizationDb;
-    const inputs = derivedOtherLossDb === 0 ? shared : { ...shared, otherLossDb: manualOtherLossDb + derivedOtherLossDb };
-    return { inputs, elevationKnown: true, sharedFrequencyGhz, manualOtherLossDb, derivedOtherLossDb, pair, propagationLossDb: 0, rejectionDb, polarizationDb, pattern: ZERO_PATTERN_LOSS, txGainNote: undefined, rxGainNote: undefined };
-  }
   const { tx, rx } = pair;
   const distanceM = separationM(tx, rx, groundAt, map.useTerrainElevation);
   const { inputs, rejectionDb, polarizationDb, pattern } = pairLinkInputs(map, shared, tx, rx, distanceM, { elevationsM: pairElevationsM(tx, rx, groundAt, map.useTerrainElevation) });
@@ -154,6 +157,26 @@ const SENSOR_FIELDS: Partial<Record<keyof LinkInputs, ['tx' | 'rx', keyof Sensor
 
 const replaceSensor = (map: MapScenario, next: Sensor): MapScenario => ({ ...map, sensors: applyAimTracking(map.sensors.map((s) => (s.id === next.id ? next : s))) });
 
+/** The range solver moves its first endpoint. Reverse the endpoints to move Rx. */
+export function moveAlongBearing(map: MapScenario, pair: Pair, moving: 'tx' | 'rx', distanceM: number, groundAt: GroundAt) {
+  const mover = pair[moving];
+  const fixed = pair[moving === 'tx' ? 'rx' : 'tx'];
+  const local = (sensor: Sensor) => ({ ...toLocalM(sensor), aglM: sensor.aglM });
+  const input = {
+    tx: local(mover),
+    rx: local(fixed),
+    groundAt: (xM: number, yM: number, role: 'tx' | 'rx') => groundOf({ ...toLatLon({ xM, yM }), mount: (role === 'tx' ? mover : fixed).mount }, groundAt, map.useTerrainElevation) ?? 0,
+    flat: !map.useTerrainElevation && !buildingsOf(groundAt),
+  };
+  const solved = solveTxAlongBearing(input, distanceM);
+  if (!solved.ok) {
+    // Unknown ground reads as zero, so a failure is only final once the scanned stretch has data.
+    const searchEnd = !input.flat && Number.isFinite(distanceM) && distanceM > 0 ? toLatLon(radialSearchEnd(input, distanceM)) : undefined;
+    return { ...solved, searchEnd };
+  }
+  return { ok: true as const, sensor: { ...mover, ...toLatLon(solved.tx) } };
+}
+
 export function applyInputEdit<S extends LinkState, K extends keyof LinkInputs>(
   state: S, key: K, value: LinkInputs[K], groundAt: GroundAt, pin: LinkPin | null = null,
 ): { ok: true; state: S } | { ok: false; reason: string } {
@@ -161,17 +184,8 @@ export function applyInputEdit<S extends LinkState, K extends keyof LinkInputs>(
   if (!pair) return { ok: true, state: { ...state, inputs: { ...state.inputs, [key]: value } } };
 
   if (key === 'distanceM') {
-    const local = (s: Sensor) => ({ ...toLocalM(s), aglM: s.aglM });
-    const useTerrain = state.map.useTerrainElevation;
-    const solved = solveTxAlongBearing({
-      tx: local(pair.tx),
-      rx: local(pair.rx),
-      groundAt: (xM, yM, role) => groundOf({ ...toLatLon({ xM, yM }), mount: pair[role].mount }, groundAt, useTerrain) ?? 0,
-      flat: !useTerrain && !buildingsOf(groundAt),
-    }, value as number);
-    if (!solved.ok) return solved;
-    const at = toLatLon(solved.tx);
-    return { ok: true, state: { ...state, map: replaceSensor(state.map, { ...pair.tx, lat: at.lat, lon: at.lon }) } };
+    const moved = moveAlongBearing(state.map, pair, 'tx', value as number, groundAt);
+    return moved.ok ? { ok: true, state: { ...state, map: replaceSensor(state.map, moved.sensor) } } : moved;
   }
 
   if (key === 'frequencyGhz' && pair.tx.frequencyGhz !== 'default') {

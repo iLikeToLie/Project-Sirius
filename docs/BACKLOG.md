@@ -129,10 +129,10 @@ Five simulated users (co-site planner, campus point-to-point engineer, event rad
   - The last edit may be lost when the page closes quickly.
 - **Done in 1.17.0 (cosmetic):** latitude and longitude show six decimals.
 
-## 13. Calculator: standalone or linked to the workspace — planned for web 1.18.0
+## 13. Calculator: standalone or linked to the workspace — built for web 1.18.0
 
 - **Request (user, 2 Dec 2026):** the Calculator should not sync to the Link workspace automatically. Today it always shows, and edits, the workspace's active pair whenever the map has a transmitter and a receiver, which the default scenario does. The user wants it usable either as an extension tab of the workspace or as a standalone calculator, with buttons that pull settings from, or push them to, the workspace.
-- **Current behaviour (code):**
+- **Previous behaviour (through web 1.17.1):**
   - `activeLinkDetails` (`src/lib/activeLink.ts`) uses the active map pair whenever one exists.
   - Linked inputs are read-only or write through to the sensors (`applyInputEdit`).
   - Since 1.16.0 the objective toggle also writes to the receiver.
@@ -168,6 +168,6 @@ Seven simulated users drove the live site: the five from item 12 plus a keyboard
   - UAT-01 (low): the phone Placements table clips "Tower sector A" and "B" to the same text.
   - UAT-03 (low): after import, the Link budget drawer covers a marker label.
   - UAT-07 (low): gain sweep curves differ only by colour.
-- **Fixed in web 1.17.1 (on `claude/epic-franklin-vhndjg`, not merged):** UAT-09 (power advice now respects the EIRP limit), UAT-02 ("Waiting for data" while path data loads) and UAT-08, the Guide overstated how Solve applies the EIRP limit. The same branch rewrites the help text, warnings and confirm prompts that the users flagged, using the humanizer rules (see `docs/HANDOFF.md`).
+- **Fixed in web 1.17.1 (merged in PR #22, live):** UAT-09 (power advice now respects the EIRP limit), UAT-02 ("Waiting for data" while path data loads) and UAT-08, the Guide overstated how Solve applies the EIRP limit. The same branch rewrites the help text, warnings and confirm prompts that the users flagged, using the humanizer rules (see `docs/HANDOFF.md`).
 - **Labels (decided 10 Dec):** the flagged short labels were fixed in 1.17.1 ("Pol. loss", "Obstr. loss", "Set to max", "Simple (ACR)", raw clearance codes). Standard RF readouts such as "BORESIGHT EIRP" and "CLEARANCE AS % OF F1" are kept by decision.
 - **Follow-ups:** the extra building-tile request after backoff is fixed in 1.17.1 (Retry button added). The receiver card's three-fix limit hides separation advice when power, channel and polarization fixes exist; decide whether separation should be shown. (The other stale e2e scripts were updated on 10 Dec.)
